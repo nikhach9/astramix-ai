@@ -82,7 +82,7 @@ $it("TreeEnsemble matches Python predictions on all 13 reference mixes", functio
             (float)$inp['age'],
         ];
         $pred = $ensemble->predict($vec);
-        $expected = (float)$m['prediction']['predicted_strength_mpa'];
+        $expected = (float)($m['prediction']['raw_predicted_strength_mpa'] ?? $m['prediction']['predicted_strength_mpa']);
         if (abs($pred - $expected) > 1e-4) {
             throw new Exception("Mismatch on {$m['id']}: expected $expected, got $pred");
         }
@@ -124,9 +124,51 @@ $it("POST /api/v1/mix-lab/evaluate produces Strength, Cost, and Emissions cards"
         throw new Exception("Missing emissions card");
     }
 
-    // Target 35 MPa vs predicted ~55.99 MPa should be "Meets target (above RMSE margin)"
+    // Target 35 MPa vs predicted ~48.87 MPa should be "Meets target (above RMSE margin)"
     if ($body['cards']['strength']['badge'] !== "Meets target (above RMSE margin)") {
         throw new Exception("Unexpected strength badge: " . $body['cards']['strength']['badge']);
+    }
+});
+
+$it("POST /api/v1/mix-lab/evaluate produces incomplete estimate when active price is missing, and ignores missing price on 0-qty ingredient", function () use ($app) {
+    $mixPayload = [
+        "mix" => [
+            "cement" => 350.0,
+            "blast_furnace_slag" => 0.0,
+            "fly_ash" => 0.0,
+            "water" => 175.0,
+            "superplasticizer" => 2.5,
+            "coarse_aggregate" => 1040.0,
+            "fine_aggregate" => 760.0,
+            "age" => 28,
+        ],
+        "strict_custom_prices" => true,
+        "unit_costs" => [
+            "cement" => null, // active ingredient (350 kg) -> must trigger incomplete
+            "blast_furnace_slag" => null, // 0 kg -> must NOT be in missing_ingredients
+            "fly_ash" => 0.04,
+            "water" => 0.002,
+            "superplasticizer" => 2.5,
+            "coarse_aggregate" => 0.015,
+            "fine_aggregate" => 0.02,
+        ],
+    ];
+    $req = new Request('POST', '/api/v1/mix-lab/evaluate', null, null, json_encode($mixPayload));
+    $res = $app->handle($req);
+    if ($res->getStatusCode() !== 200) {
+        throw new Exception("Expected 200, got " . $res->getStatusCode());
+    }
+    $body = json_decode($res->getBody(), true);
+    $costCard = $body['cards']['estimated_ingredient_cost'];
+    if (($costCard['is_complete'] ?? true) !== false) {
+        throw new Exception("Expected is_complete=false when cement price is missing");
+    }
+    if (($costCard['badge'] ?? '') !== "Incomplete ingredient cost estimate") {
+        throw new Exception("Unexpected badge: " . ($costCard['badge'] ?? ''));
+    }
+    $missing = $costCard['coverage']['missing_ingredients'] ?? [];
+    if (!in_array('cement', $missing, true) || in_array('blast_furnace_slag', $missing, true)) {
+        throw new Exception("Expected cement in missing_ingredients and 0-qty slag excluded: " . json_encode($missing));
     }
 });
 

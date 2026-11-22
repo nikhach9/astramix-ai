@@ -67,29 +67,23 @@ class MixLabService
 
         $strengthCard = $this->evaluateStrengthCard($normMix, $predResult, $targetStrengthMpa, $targetStrengthClass);
         $costCard = $this->evaluateCostCard(
-            $costResult['total_cost_per_m3'],
+            $costResult,
             $currency . '/m³',
             $comparisonMode,
             $marketCohortCosts,
             $referenceCostPerM3,
             $referenceLabel,
             $tolerancePct,
-            $costResult['breakdown'],
-            $currency,
-            $normMix,
-            $costResult['unit_costs_used'] ?? []
+            $currency
         );
         $emissionsCard = $this->evaluateEmissionsCard(
-            $co2Result['total_co2_kg_per_m3'],
+            $co2Result,
             'kg CO₂e/m³',
             $comparisonMode,
             $marketCohortEmissions,
             $referenceCo2KgPerM3,
             $referenceLabel,
-            $tolerancePct,
-            $co2Result['breakdown'],
-            $normMix,
-            $co2Result['factors_used'] ?? []
+            $tolerancePct
         );
 
         $wc = round(InputSchema::computeWaterCementRatio($normMix["water"], $normMix["cement"]), 4);
@@ -309,18 +303,66 @@ class MixLabService
     }
 
     private function evaluateCostCard(
-        float $value,
+        array $costResult,
         string $unitStr,
         string $comparisonMode,
         ?array $marketCohortValues,
         ?float $referenceValue,
         string $referenceLabel,
         float $tolerancePct,
-        array $breakdown,
-        string $currency,
-        array $materialQuantities = [],
-        array $unitCosts = []
+        string $currency
     ): array {
+        $isComplete = (bool)($costResult['is_complete'] ?? true);
+        $value = (float)$costResult['total_cost_per_m3'];
+        $breakdown = $costResult['breakdown'] ?? [];
+        $lineItems = $costResult['line_items'] ?? [];
+        $coverage = $costResult['coverage'] ?? [
+            "priced_mass_coverage_ratio" => 1.0,
+            "missing_ingredients" => [],
+        ];
+        $curr = strtoupper(trim($currency ?: "USD"));
+
+        if (!$isComplete) {
+            $missing = $coverage['missing_ingredients'] ?? [];
+            $ratioPct = round(((float)($coverage['priced_mass_coverage_ratio'] ?? 0.0)) * 100.0, 1);
+            $pricedCnt = (int)($coverage['priced_ingredient_count'] ?? 0);
+            $activeCnt = (int)($coverage['active_ingredient_count'] ?? 0);
+            return [
+                "card_type" => "estimated_ingredient_cost",
+                "title" => "Estimated ingredient cost",
+                "scope_label" => "Ingredient-only estimate per m³ (excludes batching plant overhead, delivery, and tax)",
+                "is_complete" => false,
+                "headline_value" => null,
+                "known_subtotal_per_m3" => $value,
+                "unit" => $unitStr,
+                "currency" => $curr,
+                "status" => "incomplete",
+                "color" => "neutral",
+                "rating_label" => "Not enough comparable data",
+                "badge" => "Incomplete ingredient cost estimate",
+                "summary" => sprintf(
+                    "Incomplete ingredient cost estimate: known subtotal is %.2f %s covering %.1f%% of mix mass (%d/%d active ingredients). Missing prices for: %s (never assumed to be zero).",
+                    $value,
+                    $unitStr,
+                    $ratioPct,
+                    $pricedCnt,
+                    $activeCnt,
+                    implode(', ', $missing)
+                ),
+                "coverage" => $coverage,
+                "comparison" => [
+                    "mode" => $comparisonMode,
+                    "status" => "blocked_incomplete_estimate",
+                    "note" => "Percentile or reference ranking is disabled when ingredient prices are missing.",
+                ],
+                "total_per_m3" => null,
+                "details" => [
+                    "breakdown_per_m3" => $breakdown,
+                    "line_items" => $lineItems,
+                ],
+            ];
+        }
+
         [$status, $color, $badge, $summary, $comparison] = $this->evaluateComparisonEngine(
             $value,
             $unitStr,
@@ -338,29 +380,6 @@ class MixLabService
             "neutral" => "Not enough comparable data",
         ];
 
-        $labels = [
-            "cement" => "Cement",
-            "blast_furnace_slag" => "Blast furnace slag",
-            "fly_ash" => "Fly ash",
-            "water" => "Water",
-            "superplasticizer" => "Superplasticizer",
-            "coarse_aggregate" => "Coarse aggregate",
-            "fine_aggregate" => "Fine aggregate",
-        ];
-
-        $lineItems = [];
-        foreach (InputSchema::MATERIAL_FEATURE_ORDER as $mat) {
-            $qty = isset($materialQuantities[$mat]) ? (float)$materialQuantities[$mat] : 0.0;
-            $lineItems[] = [
-                "material" => $mat,
-                "label" => $labels[$mat] ?? ucfirst(str_replace('_', ' ', $mat)),
-                "quantity_kg_per_m3" => $qty,
-                "unit_price_per_kg" => (float)($unitCosts[$mat] ?? 0.0),
-                "cost_per_m3" => (float)($breakdown[$mat] ?? 0.0),
-                "status" => "priced",
-            ];
-        }
-
         return [
             "card_type" => "estimated_ingredient_cost",
             "title" => "Estimated ingredient cost",
@@ -369,16 +388,13 @@ class MixLabService
             "headline_value" => $value,
             "known_subtotal_per_m3" => $value,
             "unit" => $unitStr,
-            "currency" => $currency,
+            "currency" => $curr,
             "status" => $status,
             "color" => $color,
             "rating_label" => $ratingLabelMap[$color] ?? "Not enough comparable data",
             "badge" => $badge,
             "summary" => $summary,
-            "coverage" => [
-                "priced_mass_coverage_ratio" => 1.0,
-                "missing_ingredients" => [],
-            ],
+            "coverage" => $coverage,
             "comparison" => $comparison,
             "total_per_m3" => $value,
             "details" => [
@@ -389,17 +405,63 @@ class MixLabService
     }
 
     private function evaluateEmissionsCard(
-        float $value,
+        array $co2Result,
         string $unitStr,
         string $comparisonMode,
         ?array $marketCohortValues,
         ?float $referenceValue,
         string $referenceLabel,
-        float $tolerancePct,
-        array $breakdown,
-        array $materialQuantities = [],
-        array $emissionFactors = []
+        float $tolerancePct
     ): array {
+        $isComplete = (bool)($co2Result['is_complete'] ?? true);
+        $value = (float)$co2Result['total_co2_kg_per_m3'];
+        $breakdown = $co2Result['breakdown'] ?? [];
+        $lineItems = $co2Result['line_items'] ?? [];
+        $coverage = $co2Result['coverage'] ?? [
+            "covered_mass_ratio" => 1.0,
+            "missing_ingredients" => [],
+        ];
+
+        if (!$isComplete) {
+            $missing = $coverage['missing_ingredients'] ?? [];
+            $ratioPct = round(((float)($coverage['covered_mass_ratio'] ?? 0.0)) * 100.0, 1);
+            $coveredCnt = (int)($coverage['covered_ingredient_count'] ?? 0);
+            $activeCnt = (int)($coverage['active_ingredient_count'] ?? 0);
+            return [
+                "card_type" => "estimated_embodied_emissions",
+                "title" => "Estimated embodied emissions",
+                "scope_label" => "Cradle-to-gate (A1–A3) material embodied carbon per m³",
+                "is_complete" => false,
+                "headline_value" => null,
+                "known_subtotal_co2_kg_per_m3" => $value,
+                "unit" => $unitStr,
+                "status" => "incomplete",
+                "color" => "neutral",
+                "rating_label" => "Not enough comparable data",
+                "badge" => "Incomplete embodied emissions estimate",
+                "summary" => sprintf(
+                    "Incomplete embodied emissions estimate: known subtotal is %.2f %s covering %.1f%% of mix mass (%d/%d active ingredients). Missing emission factors for: %s (never assumed to be zero).",
+                    $value,
+                    $unitStr,
+                    $ratioPct,
+                    $coveredCnt,
+                    $activeCnt,
+                    implode(', ', $missing)
+                ),
+                "coverage" => $coverage,
+                "comparison" => [
+                    "mode" => $comparisonMode,
+                    "status" => "blocked_incomplete_estimate",
+                    "note" => "Percentile or reference ranking is disabled when emission factors are missing.",
+                ],
+                "total_kg_co2e_per_m3" => null,
+                "details" => [
+                    "breakdown_kg_per_m3" => $breakdown,
+                    "line_items" => $lineItems,
+                ],
+            ];
+        }
+
         [$status, $color, $badge, $summary, $comparison] = $this->evaluateComparisonEngine(
             $value,
             $unitStr,
@@ -416,28 +478,6 @@ class MixLabService
             "red" => "Poor",
             "neutral" => "Not enough comparable data",
         ];
-
-        $labels = [
-            "cement" => "Cement",
-            "blast_furnace_slag" => "Blast furnace slag",
-            "fly_ash" => "Fly ash",
-            "water" => "Water",
-            "superplasticizer" => "Superplasticizer",
-            "coarse_aggregate" => "Coarse aggregate",
-            "fine_aggregate" => "Fine aggregate",
-        ];
-
-        $lineItems = [];
-        foreach (InputSchema::MATERIAL_FEATURE_ORDER as $mat) {
-            $qty = isset($materialQuantities[$mat]) ? (float)$materialQuantities[$mat] : 0.0;
-            $lineItems[] = [
-                "material" => $mat,
-                "label" => $labels[$mat] ?? ucfirst(str_replace('_', ' ', $mat)),
-                "quantity_kg_per_m3" => $qty,
-                "co2_kg_per_m3" => (float)($breakdown[$mat] ?? 0.0),
-                "status" => "priced",
-            ];
-        }
 
         return [
             "card_type" => "estimated_embodied_emissions",
@@ -452,10 +492,7 @@ class MixLabService
             "rating_label" => $ratingLabelMap[$color] ?? "Not enough comparable data",
             "badge" => $badge,
             "summary" => $summary,
-            "coverage" => [
-                "covered_mass_ratio" => 1.0,
-                "missing_ingredients" => [],
-            ],
+            "coverage" => $coverage,
             "comparison" => $comparison,
             "total_kg_co2e_per_m3" => $value,
             "details" => [

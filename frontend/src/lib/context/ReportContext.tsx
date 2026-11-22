@@ -2,11 +2,14 @@
 
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import { StrengthPrediction, CO2Estimate, CostEstimate, OptimizedMixResult } from "@/types/predictions";
+import { ReportProvenance } from "@/lib/utils/reportStorage";
 
 export interface ReportData {
+  savedAt?: string;
+  provenance?: ReportProvenance;
   strength?: StrengthPrediction;
-  co2?: CO2Estimate;
-  cost?: CostEstimate;
+  co2?: CO2Estimate & { isComplete?: boolean };
+  cost?: CostEstimate & { isComplete?: boolean };
   optimized?: OptimizedMixResult;
 }
 

@@ -366,8 +366,13 @@ class Optimizer
                 $strengthCache[$cacheKey] = $predStrength;
             }
 
-            $costRes = CostEstimator::estimate($mixDict, $unitCosts, true);
-            $co2Res = CarbonEstimator::estimate($mixDict, $emissionFactors, true);
+            $costRes = CostEstimator::estimate($mixDict, $unitCosts, false);
+            $co2Res = CarbonEstimator::estimate($mixDict, $emissionFactors, false);
+            if (!($costRes['is_complete'] ?? true) || !($co2Res['is_complete'] ?? true)) {
+                throw new OptimizationException(
+                    "Missing price or emission factor for an active ingredient: optimization requires complete factor tables and never assumes missing factors are zero."
+                );
+            }
 
             $costVal = (float)$costRes['total'];
             $co2Val = (float)$co2Res['total'];

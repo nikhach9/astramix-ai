@@ -261,6 +261,119 @@ def test_mix_lab_incomplete_cost_and_emissions_when_factor_missing():
     assert em_card["badge"] == "Incomplete embodied emissions estimate"
     assert "superplasticizer" in em_card["coverage"]["missing_ingredients"]
 
+    # Zero-quantity ingredients with missing price/factor must NOT cause incomplete estimate failures
+    zero_scm_mix = {
+        **VALID_MIX,
+        "blast_furnace_slag": 0.0,
+        "fly_ash": 0.0,
+    }
+    prices_missing_only_zero_qty = {
+        "cement": 0.12,
+        "blast_furnace_slag": None,
+        "fly_ash": None,
+        "water": 0.002,
+        "superplasticizer": 2.50,
+        "coarse_aggregate": 0.015,
+        "fine_aggregate": 0.020,
+    }
+    factors_missing_only_zero_qty = {
+        "cement": 0.90,
+        "blast_furnace_slag": None,
+        "fly_ash": None,
+        "water": 0.0003,
+        "superplasticizer": 0.70,
+        "coarse_aggregate": 0.005,
+        "fine_aggregate": 0.005,
+    }
+    res_zero = client.post(
+        "/api/v1/mix-lab/evaluate",
+        json={
+            "mix": zero_scm_mix,
+            "unit_costs": prices_missing_only_zero_qty,
+            "strict_custom_prices": True,
+            "emission_factors": factors_missing_only_zero_qty,
+            "strict_custom_factors": True,
+        },
+    )
+    assert res_zero.status_code == 200
+    cards_zero = res_zero.json()["cards"]
+    assert cards_zero["estimated_ingredient_cost"]["is_complete"] is True
+    assert cards_zero["estimated_ingredient_cost"]["coverage"]["missing_ingredients"] == []
+    assert cards_zero["estimated_embodied_emissions"]["is_complete"] is True
+    assert cards_zero["estimated_embodied_emissions"]["coverage"]["missing_ingredients"] == []
+
+
+def test_hand_worked_cost_and_emissions_contributions_and_totals():
+    """
+    Independently verify per-ingredient cost and embodied emissions contributions
+    and totals against hand-worked arithmetic on a fixed factor table.
+    """
+    hand_mix = {
+        "cement": 300.0,
+        "blast_furnace_slag": 100.0,
+        "fly_ash": 50.0,
+        "water": 150.0,
+        "superplasticizer": 4.0,
+        "coarse_aggregate": 1000.0,
+        "fine_aggregate": 750.0,
+        "age": 28,
+    }
+    fixed_prices = {
+        "cement": 0.10,             # 300 * 0.10 = 30.00
+        "blast_furnace_slag": 0.05, # 100 * 0.05 =  5.00
+        "fly_ash": 0.04,            #  50 * 0.04 =  2.00
+        "water": 0.002,             # 150 * 0.002 = 0.30
+        "superplasticizer": 2.00,   #   4 * 2.00 =  8.00
+        "coarse_aggregate": 0.015,  # 1000 * 0.015 = 15.00
+        "fine_aggregate": 0.020,    # 750 * 0.020 = 15.00
+    }                               # Total = 75.30 USD/m³
+    fixed_factors = {
+        "cement": 0.80,             # 300 * 0.80 = 240.000
+        "blast_furnace_slag": 0.06, # 100 * 0.06 =   6.000
+        "fly_ash": 0.01,            #  50 * 0.01 =   0.500
+        "water": 0.001,             # 150 * 0.001 =  0.150
+        "superplasticizer": 0.50,   #   4 * 0.50 =   2.000
+        "coarse_aggregate": 0.004,  # 1000 * 0.004 = 4.000
+        "fine_aggregate": 0.006,    # 750 * 0.006 =  4.500
+    }                               # Total = 257.15 kg CO2e/m³
+
+    res = client.post(
+        "/api/v1/mix-lab/evaluate",
+        json={
+            "mix": hand_mix,
+            "unit_costs": fixed_prices,
+            "strict_custom_prices": True,
+            "emission_factors": fixed_factors,
+            "strict_custom_factors": True,
+        },
+    )
+    assert res.status_code == 200
+    cards = res.json()["cards"]
+    c_card = cards["estimated_ingredient_cost"]
+    e_card = cards["estimated_embodied_emissions"]
+
+    assert c_card["is_complete"] is True
+    assert c_card["headline_value"] == pytest.approx(75.30, abs=1e-2)
+    cb = c_card["details"]["breakdown_per_m3"]
+    assert cb["cement"] == pytest.approx(30.00)
+    assert cb["blast_furnace_slag"] == pytest.approx(5.00)
+    assert cb["fly_ash"] == pytest.approx(2.00)
+    assert cb["water"] == pytest.approx(0.30)
+    assert cb["superplasticizer"] == pytest.approx(8.00)
+    assert cb["coarse_aggregate"] == pytest.approx(15.00)
+    assert cb["fine_aggregate"] == pytest.approx(15.00)
+
+    assert e_card["is_complete"] is True
+    assert e_card["headline_value"] == pytest.approx(257.15, abs=1e-2)
+    eb = e_card["details"]["breakdown_kg_per_m3"]
+    assert eb["cement"] == pytest.approx(240.00)
+    assert eb["blast_furnace_slag"] == pytest.approx(6.00)
+    assert eb["fly_ash"] == pytest.approx(0.50)
+    assert eb["water"] == pytest.approx(0.15)
+    assert eb["superplasticizer"] == pytest.approx(2.00)
+    assert eb["coarse_aggregate"] == pytest.approx(4.00)
+    assert eb["fine_aggregate"] == pytest.approx(4.50)
+
 
 def test_optimizer_distinguishes_wc_and_wb_and_reports_infeasibility():
     # Feasible optimization

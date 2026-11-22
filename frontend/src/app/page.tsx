@@ -258,8 +258,10 @@ export default function HomePage() {
                 Supported Input Envelope vs. Engineering Qualification
               </h2>
               <p className="text-xs sm:text-sm text-[#536574] leading-relaxed">
-                The Mix Lab strength regressor (`XGBoost`, test RMSE `4.62 MPa`,
-                MAE `3.03 MPa`, $R^2 = 0.917$) is bounded by the empirical
+                The Mix Lab strength regressor (<code>XGBoost</code>, grouped
+                unseen-recipe test RMSE <code>5.75 MPa</code>, MAE{" "}
+                <code>4.04 MPa</code>, $R^2 = 0.896$; historical random-split
+                baseline RMSE <code>4.61 MPa</code>) is bounded by the empirical
                 1,030-sample UCI Concrete Compressive Strength dataset.
               </p>
               <div className="rounded-xl border border-[#A26012]/35 bg-[#FBF3E4] p-3.5 text-xs text-[#172D44] flex items-start gap-2.5">

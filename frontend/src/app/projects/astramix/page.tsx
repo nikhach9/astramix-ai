@@ -151,7 +151,7 @@ export default function AstraMixShowcasePage() {
               </div>
               <h3 className="text-base font-semibold text-ink">Mix Optimization</h3>
               <p className="mt-2 text-xs text-ink-muted leading-relaxed">
-                Executes a Sequential Least Squares Programming (SLSQP) solver to search for optimal mix ratios satisfying hard water/cement ratio and target strength constraints.
+                Executes a deterministic seeded bounded candidate search to find feasible mix proportions satisfying hard water/cement, water/binder, and target strength constraints while minimizing normalized cost and CO₂.
               </p>
             </div>
           </div>
@@ -292,28 +292,40 @@ export default function AstraMixShowcasePage() {
                 </thead>
                 <tbody className="divide-y divide-line text-ink-muted font-mono">
                   <tr>
-                    <td className="px-6 py-4 font-sans font-medium text-ink">Linear Regression</td>
-                    <td className="px-6 py-4">9.80 MPa</td>
-                    <td className="px-6 py-4">7.75 MPa</td>
-                    <td className="px-6 py-4">0.628</td>
+                    <td className="px-6 py-4 font-sans font-medium text-ink">Linear Regression (Grouped Test)</td>
+                    <td className="px-6 py-4">10.72 MPa</td>
+                    <td className="px-6 py-4">8.48 MPa</td>
+                    <td className="px-6 py-4">0.637</td>
                   </tr>
                   <tr>
-                    <td className="px-6 py-4 font-sans font-medium text-ink">Gradient Boosting</td>
-                    <td className="px-6 py-4">5.50 MPa</td>
-                    <td className="px-6 py-4">4.14 MPa</td>
-                    <td className="px-6 py-4">0.883</td>
+                    <td className="px-6 py-4 font-sans font-medium text-ink">Gradient Boosting (Grouped Test)</td>
+                    <td className="px-6 py-4">6.59 MPa</td>
+                    <td className="px-6 py-4">4.69 MPa</td>
+                    <td className="px-6 py-4">0.863</td>
                   </tr>
                   <tr>
-                    <td className="px-6 py-4 font-sans font-medium text-ink">Random Forest</td>
-                    <td className="px-6 py-4">5.46 MPa</td>
-                    <td className="px-6 py-4">3.75 MPa</td>
-                    <td className="px-6 py-4">0.884</td>
+                    <td className="px-6 py-4 font-sans font-medium text-ink">XGBoost Default (Grouped Test)</td>
+                    <td className="px-6 py-4">6.23 MPa</td>
+                    <td className="px-6 py-4">4.25 MPa</td>
+                    <td className="px-6 py-4">0.877</td>
+                  </tr>
+                  <tr>
+                    <td className="px-6 py-4 font-sans font-medium text-ink">Random Forest (Grouped Test)</td>
+                    <td className="px-6 py-4">5.99 MPa</td>
+                    <td className="px-6 py-4">4.16 MPa</td>
+                    <td className="px-6 py-4">0.887</td>
                   </tr>
                   <tr className="bg-blueprint-50/50 font-bold text-blueprint-700">
-                    <td className="px-6 py-4 font-sans text-ink">XGBoost (Selected)</td>
-                    <td className="px-6 py-4">4.62 MPa</td>
-                    <td className="px-6 py-4">3.03 MPa</td>
-                    <td className="px-6 py-4">0.917</td>
+                    <td className="px-6 py-4 font-sans text-ink">XGBoost Selected (Grouped Unseen Recipes)</td>
+                    <td className="px-6 py-4">5.75 MPa</td>
+                    <td className="px-6 py-4">4.04 MPa</td>
+                    <td className="px-6 py-4">0.896</td>
+                  </tr>
+                  <tr>
+                    <td className="px-6 py-4 font-sans text-xs text-ink-muted">Historical v0.1 Random Row Split (with recipe overlap)</td>
+                    <td className="px-6 py-4 text-xs">4.61 MPa</td>
+                    <td className="px-6 py-4 text-xs">3.00 MPa</td>
+                    <td className="px-6 py-4 text-xs">0.918</td>
                   </tr>
                 </tbody>
               </table>

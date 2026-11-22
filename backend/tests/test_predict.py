@@ -74,7 +74,7 @@ def test_prediction_response_matches_contract(tmp_path):
     assert res["age"] == 28.0
     assert res["water_cement_ratio"] == 200.0 / 300.0
     assert res["water_binder_ratio"] == 200.0 / 400.0
-    assert res["model_version"] == "v0.1"
+    assert res["model_version"] in ("v0.1", "v0.2-grouped")
 
 def test_missing_model_fails_clearly(tmp_path):
     input_data = {

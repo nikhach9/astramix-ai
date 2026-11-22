@@ -56,7 +56,7 @@ export default function MixLabHubPage() {
             <ul className="space-y-2 pt-2 text-xs text-[#172D44]">
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#146C43] shrink-0" />
-                <span>Trained XGBoost model with validation RMSE (±4.62 MPa) &amp; MAE (±3.03 MPa)</span>
+                <span>Trained XGBoost model with grouped unseen-recipe validation RMSE (±5.75 MPa) &amp; MAE (±4.04 MPa)</span>
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-[#146C43] shrink-0" />

@@ -10,13 +10,13 @@ This document provides an honest assessment of the limitations in AstraMix AI v0
 - **UCI Dataset Bounds**: The strength prediction model is strictly bounded by the 1,030 samples in the UCI Concrete Compressive Strength dataset. Extrapolating beyond these material proportions will trigger warnings.
 - **Testing Standard**: The model is based on standard test specimen data (mostly 150x300mm cylinders). High discrepancies may occur when comparing against different test specimen geometries (e.g. cube breaks).
 
-### Scientific Trust Limitations
-- **Validation Metrics**: Pointwise error predictions are based on held-out test splits (RMSE = 4.62, MAE = 3.03). This is a static validation reference rather than a formal, real-time confidence interval.
-- **Physical Exclusions**: Fresh properties like slump (workability) or durability (sulfate resistance, chloride penetration) are not modeled.
+### Scientific Trust & Scope Limitations
+- **Validation Metrics**: Aggregate validation error on held-out grouped unseen recipes is `RMSE = 5.75 MPa`, `MAE = 4.04 MPa`, $R^2 = 0.8957$ (compared against the historical v0.1 random-split baseline `RMSE = 4.61 MPa`, `MAE = 3.00 MPa`, where 150/206 test rows shared recipe ingredients with training rows). This is an aggregate validation reference, not a calibrated per-recipe confidence interval or probability guarantee.
+- **Univariate vs. Joint Distribution**: Enforcing min/max feature ranges prevents univariate extrapolation, but passing min/max checks alone does not prove a combination is inside the dense joint training distribution.
+- **Physical Exclusions**: The model estimates compressive strength from 7 standard ingredients and curing age only. It does **not** establish basalt-fiber effects, flexural strength, tensile strength, fresh properties (slump/workability), or structural suitability, and it does not replace physical laboratory trial batching.
 
 ### Optimizer Limitations
-- **Weighted-Sum Limitations**: The current optimizer uses a weighted-sum objective function. It does not calculate a true Pareto frontier of non-dominated mix configurations.
-- **Simplified Parameters**: Carbon coefficients and economic costs are static, linear averages that do not reflect volatile regional market prices or custom supply chain emission factors.
+- **Bounded Candidate Search (No Global Optimum Guarantee)**: The optimizer uses a deterministic seeded stratified bounded search (`seeded_stratified_bounded_search_v1`) over normalized cost and carbon (`J = alpha*(CO2/352.8025) + beta*(Cost/83.00)`). It returns the best feasible candidate found within the evaluation budget (`solver_status="best_candidate_found"`, `is_optimum=false`) and only claims `is_optimum=true` when an explicitly supplied finite candidate set is exhaustively evaluated (`solver_status="optimal_in_finite_set"`).
 
 ### Operational & API Limitations
 - **Health Check Model Cache Latency**: On server startup, the health check route `/api/v1/health` will report `"model_loaded": false`. This is a non-blocking lifecycle behavior: once the first prediction or optimization call is run, the model cache gets populated and subsequent health queries return `true`.

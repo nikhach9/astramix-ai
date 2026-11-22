@@ -32,21 +32,14 @@ export default function AboutResearchPage() {
         </Card>
 
         <Card>
-          <h2 className="text-sm font-semibold text-ink">Mix optimization (v0.1)</h2>
+          <h2 className="text-sm font-semibold text-ink">Mix optimization (Bounded Candidate Search)</h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-            The optimizer is a weighted-sum SLSQP solver: it combines strength,
-            cost, and CO₂ objectives into a single scalar objective and returns
-            one best trade-off mix, subject to whatever constraints are set.
-            This means v0.1 returns exactly one result, not a set of
-            alternatives to choose between.
-          </p>
-          <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-            A future version is planned to add a Pareto-front optimizer
-            (NSGA-II) behind a separate endpoint, returning multiple
-            non-dominated candidates instead of one. That endpoint does not
-            exist yet — this page will be updated when it ships, and it will
-            be a new tool alongside the current one rather than a replacement
-            for it.
+            The optimizer executes a deterministic seeded bounded candidate
+            search within the validated UCI training domain: it normalizes
+            embodied CO₂ and ingredient cost against fixed reference values
+            (352.8025 kg CO₂e/m³ and 83.00 USD/m³) before applying user weights,
+            enforces hard target strength, w/c, and w/b constraints, and
+            separates feasibility from global optimality claims.
           </p>
         </Card>
 

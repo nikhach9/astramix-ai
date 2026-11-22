@@ -72,7 +72,7 @@ export function Footer() {
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400 font-mono">
           <p>&copy; {new Date().getFullYear()} AstraMix AI — Civil Engineering &amp; Material Procurement Platform.</p>
-          <p>Schema v1.0.0 · Model v0.1 (XGBoost, UCI 1,030-mix envelope)</p>
+          <p>Schema v1.0.0 · Model v0.2-grouped (XGBoost, UCI 1,030-mix envelope, grouped recipe evaluation)</p>
         </div>
       </div>
     </footer>

@@ -530,6 +530,7 @@ def run_optimization(
     co2_reference: float = DEFAULT_CO2_REFERENCE_KG_PER_M3,
     cost_reference: float = DEFAULT_COST_REFERENCE_PER_M3,
     candidate_set: Optional[Sequence[Sequence[float] | Dict[str, float]]] = None,
+    batch_strength_fn: Optional[Callable[[List[Dict[str, float]], int], List[float]]] = None,
     **kwargs: Any,
 ) -> OptimizationResult:
     """
@@ -601,6 +602,32 @@ def run_optimization(
 
     class BudgetExceeded(Exception):
         pass
+
+    def prefetch_batch(q_vecs: Sequence[np.ndarray]) -> None:
+        """
+        Pre-populate _strength_cache for a batch of quantized candidates using
+        batch_strength_fn (when provided) up to the remaining evaluation budget.
+        """
+        nonlocal _eval_count, _budget_exhausted
+        if batch_strength_fn is None:
+            return
+        to_eval_keys: List[Tuple[float, ...]] = []
+        to_eval_mixes: List[Dict[str, float]] = []
+        seen_in_batch: set[Tuple[float, ...]] = set()
+        for q_vec in q_vecs:
+            key = tuple(q_vec.tolist())
+            if key in _strength_cache or key in seen_in_batch:
+                continue
+            if _eval_count + len(to_eval_keys) >= budget:
+                break
+            seen_in_batch.add(key)
+            to_eval_keys.append(key)
+            to_eval_mixes.append(vector_to_mix(q_vec))
+        if to_eval_mixes:
+            preds = batch_strength_fn(to_eval_mixes, int(constraints.age_days))
+            for k, p in zip(to_eval_keys, preds):
+                _strength_cache[k] = float(p)
+                _eval_count += 1
 
     def get_strength(q_vec: np.ndarray) -> float:
         nonlocal _eval_count, _cache_hits, _budget_exhausted
@@ -734,30 +761,57 @@ def run_optimization(
                 budget=budget,
                 initial_guess=initial_guess,
             )
-            for cand in global_candidates:
-                evaluate_candidate(cand, quantize=True)
+            if batch_strength_fn is not None:
+                prefetch_batch(global_candidates)
+                for cand in global_candidates:
+                    key = tuple(cand.tolist())
+                    if key in _strength_cache:
+                        _cache_hits -= 1  # Do not count initial prefetch fill as a duplicate cache hit
+                    evaluate_candidate(cand, quantize=True)
+            else:
+                for cand in global_candidates:
+                    evaluate_candidate(cand, quantize=True)
 
             # Local coordinate perturbations around the best candidate found so far
             rng_local = np.random.default_rng(seed_int + 104729)
             step_scales = np.array([12.0, 4.0, 12.0, 15.0, 20.0, 15.0, 1.0], dtype=float)
-            while _eval_count < budget:
+            rem_budget = budget - _eval_count
+            if rem_budget > 0 and batch_strength_fn is not None:
                 center = best_feasible_vec if best_feasible_vec is not None else best_any_vec
-                if center is None:
-                    break
-                # Try reducing cement / increasing slag or fly ash to lower normalized cost & CO2,
-                # or increasing cement / lowering water if still infeasible
-                delta = rng_local.normal(0.0, 1.0, size=len(DESIGN_VARIABLES)) * step_scales
-                if best_feasible_vec is not None:
-                    # Bias toward lower cement & water when already feasible
-                    delta[0] -= abs(rng_local.normal(0.0, 8.0))
-                else:
-                    # Bias toward higher cement & lower water when seeking feasibility
-                    delta[0] += abs(rng_local.normal(0.0, 15.0))
-                    delta[1] -= abs(rng_local.normal(0.0, 5.0))
-                trial = _project_ratios_within_bounds(
-                    center + delta, bounds, constraints.max_w_c_ratio, constraints.max_w_b_ratio
-                )
-                evaluate_candidate(trial, quantize=True)
+                if center is not None:
+                    local_trials: List[np.ndarray] = []
+                    for _ in range(rem_budget * 2):
+                        delta = rng_local.normal(0.0, 1.0, size=len(DESIGN_VARIABLES)) * step_scales
+                        if best_feasible_vec is not None:
+                            delta[0] -= abs(rng_local.normal(0.0, 8.0))
+                        else:
+                            delta[0] += abs(rng_local.normal(0.0, 15.0))
+                            delta[1] -= abs(rng_local.normal(0.0, 5.0))
+                        trial = _project_ratios_within_bounds(
+                            center + delta, bounds, constraints.max_w_c_ratio, constraints.max_w_b_ratio
+                        )
+                        local_trials.append(trial)
+                    prefetch_batch(local_trials)
+                    for trial in local_trials:
+                        key = tuple(trial.tolist())
+                        if key in _strength_cache:
+                            _cache_hits -= 1
+                        evaluate_candidate(trial, quantize=True)
+            else:
+                while _eval_count < budget:
+                    center = best_feasible_vec if best_feasible_vec is not None else best_any_vec
+                    if center is None:
+                        break
+                    delta = rng_local.normal(0.0, 1.0, size=len(DESIGN_VARIABLES)) * step_scales
+                    if best_feasible_vec is not None:
+                        delta[0] -= abs(rng_local.normal(0.0, 8.0))
+                    else:
+                        delta[0] += abs(rng_local.normal(0.0, 15.0))
+                        delta[1] -= abs(rng_local.normal(0.0, 5.0))
+                    trial = _project_ratios_within_bounds(
+                        center + delta, bounds, constraints.max_w_c_ratio, constraints.max_w_b_ratio
+                    )
+                    evaluate_candidate(trial, quantize=True)
 
     except BudgetExceeded:
         opt_warnings.append(

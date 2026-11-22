@@ -25,6 +25,15 @@ def _strength_fn(material_quantities: dict, age_days: int) -> float:
     return strength_predictor.predict_from_core_row(row)
 
 
+def _batch_strength_fn(material_quantities_list: list[dict], age_days: int) -> list[float]:
+    rows = []
+    for mq in material_quantities_list:
+        r = dict(mq)
+        r["age"] = int(age_days)
+        rows.append(r)
+    return strength_predictor.predict_batch_from_core_rows(rows)
+
+
 def _initial_guess_vector(mix: MixComposition) -> np.ndarray:
     return np.array([float(getattr(mix, field)) for field in DESIGN_VARIABLES], dtype=float)
 
@@ -60,6 +69,7 @@ def optimize_mix(request: OptimizeMixRequest) -> OptimizeMixResponse:
         result = run_optimization(
             astramix_constraints,
             _strength_fn,
+            batch_strength_fn=_batch_strength_fn,
             alpha=float(constraints.alpha),
             beta=float(constraints.beta),
             initial_guess=initial_guess,

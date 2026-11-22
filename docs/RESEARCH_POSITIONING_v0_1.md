@@ -11,11 +11,11 @@ By applying an XGBoost tree-ensemble regression model, AstraMix AI captures comp
 
 ---
 
-## 2. Bounded Multi-Objective Optimization
-Rather than simply predicting strength, AstraMix couples the prediction model with a Sequential Least Squares Programming (SLSQP) solver. 
-- **Physical Constraints**: Enforces physical boundaries such as water-to-cement ratio limits ($W/C \le 0.50$).
-- **Weighted-Sum Objective**: Optimizes a trade-off function ($f = \alpha \cdot \text{CO}_2 + \beta \cdot \text{Cost}$) to locate mix proportions that are both cost-effective and environmentally friendly.
-- **Solver Safety**: The solver uses sequential refinement steps protected by thread locks to avoid numerical overflows, creating a robust, safe pipeline for automated recipe selection.
+## 2. Bounded Multi-Objective Candidate Search
+Rather than simply predicting strength, AstraMix couples the prediction model with a deterministic seeded bounded candidate search:
+- **Physical & Domain Constraints**: Enforces validated UCI training domain bounds, separate water-to-cement ($w/c \le \text{max\_w\_c}$) and water-to-binder ($0.20 \le w/b \le \text{max\_w\_b}$) limits, and target compressive strength.
+- **Normalized Weighted-Sum Objective**: Normalizes embodied CO₂ and ingredient cost against fixed reference values ($352.8025\text{ kg CO}_2\text{e/m}^3$ and $83.00\text{ USD/m}^3$) before applying dimensionless weights ($J = \alpha \cdot \frac{\text{CO}_2}{\text{CO}_{2,\text{ref}}} + \beta \cdot \frac{\text{Cost}}{\text{Cost}_{\text{ref}}}$).
+- **Honest Optimality Semantics**: Because tree-ensemble regressions are piecewise constant and non-convex, the bounded search distinguishes feasibility (`best_candidate_found`) from global optimality (`is_optimum=false`), claiming optimality only over an explicitly exhausted finite candidate set (`optimal_in_finite_set`).
 
 ---
 

@@ -77,6 +77,7 @@ class StrengthPredictor
 
         return [
             "predicted_strength_mpa" => round($predictedMpa, 2),
+            "raw_predicted_strength_mpa" => $predictedMpa,
             "water_cement_ratio" => round($wc, 4),
             "water_binder_ratio" => round($wb, 4),
             "is_out_of_distribution" => $trustInfo["is_out_of_distribution"],

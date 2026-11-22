@@ -59,10 +59,13 @@ def _evaluate_strength_card(
     target_strength_mpa: Optional[float] = None,
     target_strength_class: Optional[str] = None,
 ) -> Dict[str, Any]:
+    from astramix.ml.trust import get_active_validation_metrics
+
+    active_metrics = get_active_validation_metrics()
     pred_mpa = round(max(0.0, float(pred_result["predicted_strength_mpa"])), 2)
     age_days = int(mix_dict["age"])
-    rmse_mpa = float(pred_result.get("estimated_error_rmse_mpa") or 4.62)
-    mae_mpa = float(pred_result.get("estimated_error_mae_mpa") or 3.03)
+    rmse_mpa = float(pred_result.get("estimated_error_rmse_mpa") or active_metrics["rmse_mpa"])
+    mae_mpa = float(pred_result.get("estimated_error_mae_mpa") or active_metrics["mae_mpa"])
 
     schema = load_versioned_input_schema()
     target_ref = schema.get("target_reference", {})

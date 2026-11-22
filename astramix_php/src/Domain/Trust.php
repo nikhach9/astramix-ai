@@ -5,11 +5,49 @@ namespace AstraMix\Domain;
 
 class Trust
 {
-    public const RMSE_METRIC = 4.62;
-    public const MAE_METRIC = 3.03;
-    public const CONFIDENCE_DISCLAIMER = "Approximate error estimate based on held-out validation metrics; not a certified confidence interval.";
+    public const RMSE_METRIC = 5.75;
+    public const MAE_METRIC = 4.04;
+    public const CONFIDENCE_DISCLAIMER = "Aggregate validation error from held-out grouped recipe testing provides context only; it is not a calibrated per-recipe confidence interval or probability guarantee, and min/max range checks alone do not prove joint in-distribution validity.";
 
     private static ?array $cachedEnvelope = null;
+    private static ?array $cachedMetadata = null;
+
+    public static function loadModelMetadata(?string $path = null): array
+    {
+        if (self::$cachedMetadata !== null && $path === null) {
+            return self::$cachedMetadata;
+        }
+        $metaPath = $path ?? (dirname(__DIR__, 2) . '/data/models/model_metadata.json');
+        if (file_exists($metaPath)) {
+            $content = file_get_contents($metaPath);
+            if ($content !== false) {
+                $decoded = json_decode($content, true);
+                if (is_array($decoded)) {
+                    if ($path === null) {
+                        self::$cachedMetadata = $decoded;
+                    }
+                    return $decoded;
+                }
+            }
+        }
+        return [];
+    }
+
+    public static function getActiveValidationMetrics(?string $path = null): array
+    {
+        $meta = self::loadModelMetadata($path);
+        $sel = $meta['selected_model_metrics'] ?? [];
+        $rmse = isset($sel['rmse_mpa']) ? round((float)$sel['rmse_mpa'], 2) : self::RMSE_METRIC;
+        $mae = isset($sel['mae_mpa']) ? round((float)$sel['mae_mpa'], 2) : self::MAE_METRIC;
+        $r2 = isset($sel['r2']) ? round((float)$sel['r2'], 4) : 0.8957;
+        $version = (string)($meta['model_version'] ?? $meta['project_version'] ?? 'v0.2-grouped');
+        return [
+            'rmse_mpa' => $rmse,
+            'mae_mpa' => $mae,
+            'r2' => $r2,
+            'model_version' => $version,
+        ];
+    }
 
     public static function loadTrainingEnvelope(?string $path = null): array
     {
@@ -97,11 +135,12 @@ class Trust
     {
         $envelope = self::loadTrainingEnvelope();
         $warnings = self::checkTrainingEnvelope($mix, $envelope);
+        $metrics = self::getActiveValidationMetrics();
         return [
             "warnings" => $warnings,
             "is_out_of_distribution" => count($warnings) > 0,
-            "estimated_error_rmse_mpa" => self::RMSE_METRIC,
-            "estimated_error_mae_mpa" => self::MAE_METRIC,
+            "estimated_error_rmse_mpa" => $metrics["rmse_mpa"],
+            "estimated_error_mae_mpa" => $metrics["mae_mpa"],
             "confidence_note" => self::CONFIDENCE_DISCLAIMER,
         ];
     }

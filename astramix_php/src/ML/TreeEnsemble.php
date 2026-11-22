@@ -29,6 +29,9 @@ class TreeEnsemble
 
         $learner = $data['learner'] ?? [];
         $baseScoreRaw = $learner['learner_model_param']['base_score'] ?? '35.857864';
+        if (is_string($baseScoreRaw)) {
+            $baseScoreRaw = trim($baseScoreRaw, "[] \t\n\r\0\x0B");
+        }
         $this->baseScore = (float)$baseScoreRaw;
 
         $rawTrees = $learner['gradient_booster']['model']['trees'] ?? [];

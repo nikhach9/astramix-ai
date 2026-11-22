@@ -1,77 +1,45 @@
-# Model Card — AstraMix Concrete Strength Predictor (v0.1)
-
-A baseline model card detailing the capabilities, training inputs, limitations, and engineering constraints of the AstraMix v0.1 concrete strength prediction model.
+# Model Card — AstraMix Concrete Strength Predictor (v0.2-grouped)
 
 ## 1. Model Details
 - **Model Name**: AstraMix Concrete Strength Predictor
-- **Version**: v0.1 (Baseline Release)
-- **Model Type**: XGBoost Regressor (`xgboost.joblib`)
-- **Developer**: AstraMix AI Engineering Team
+- **Version**: `v0.2-grouped` (with `v0.1` random-split baseline preserved in metadata for comparison)
+- **Model Type**: XGBoost Regressor (`xgboost.joblib` / `xgboost_native.json`, `n_estimators=250, learning_rate=0.06, max_depth=4, subsample=0.85, colsample_bytree=0.85, random_state=42`)
+- **Evaluation Protocol**: Grouped 7-ingredient unseen-recipe split (`1,005` deduplicated rows, `427` unique recipe groups: `800` train rows across `341` groups, `205` test rows across `86` groups, `0` recipe overlap; selected via 5-fold `GroupKFold` CV on train partition)
+- **Untouched Grouped Test Metrics**: RMSE = `5.75 MPa` (`5.7499 MPa`), MAE = `4.04 MPa` (`4.0369 MPa`), $R^2 = 0.8957$ (compared against Linear Regression baseline RMSE = `10.72 MPa`, MAE = `8.48 MPa`, $R^2 = 0.6372$)
 
 ---
 
-## 2. Intended & Unintended Use
+## 2. Intended & Out-of-Scope Use
 
 ### Intended Use Cases
-- Preliminary estimation of 28-day (and general age) concrete compressive strength during design phases.
-- Screen and sort candidate recipe mixes based on cost and CO₂ constraints.
-- Rapid optimization search space exploration to locate high-potential concrete mixes.
+- Preliminary estimation of laboratory cylinder compressive strength (MPa) from standard 7-ingredient concrete proportions and curing age (`1–365` days).
+- Evaluating candidate recipes inside a bounded candidate search under explicit `w/c`, `w/b`, cost, and embodied carbon constraints.
+- Academic study of grouped machine learning evaluation and multi-objective trade-off normalization (IB Computer Science IA).
 
-### Out-of-Scope & Unintended Use Cases
-- Direct ready-mix plant control system integration.
-- Structural safety certifications and building permit approvals.
-- Predictions for self-consolidating concrete, high-volume fiber concrete, or non-Portland cement variants.
-- Replacing physical mockups and trial batches.
-
----
-
-## 3. Inputs & Outputs
-
-### Input Features (Canonical Order)
-1. `cement` (kg/m³) — Portland cement content
-2. `blast_furnace_slag` (kg/m³) — Blast furnace slag binder content
-3. `fly_ash` (kg/m³) — Fly ash binder content
-4. `water` (kg/m³) — Water content
-5. `superplasticizer` (kg/m³) — Superplasticizer content
-6. `coarse_aggregate` (kg/m³) — Coarse aggregate content
-7. `fine_aggregate` (kg/m³) — Fine aggregate content
-8. `age` (days) — Curing age duration
-
-### Output
-- Predicted concrete compressive strength (MPa) at the specified age.
+### Out-of-Scope & Unsupported Use Cases
+- **Fibers & Non-Standard Additives**: Does **not** model basalt-fiber effects, steel/polypropylene fibers, air-entraining agents, or non-Portland binder chemistries.
+- **Flexural, Tensile, or Rheological Properties**: Does **not** predict flexural strength, splitting tensile strength, modulus of elasticity, slump/flow, or long-term durability.
+- **Structural Certification or Replacement of Lab Testing**: Cannot replace physical trial batching, laboratory cylinder/cube break testing, or structural engineering sign-off.
 
 ---
 
-## 4. Training Data & Parameters
-- **Dataset**: UCI Concrete Compressive Strength Dataset (1,030 rows).
-- **Training Parameters**: XGBoost Regressor with 80/20 train/test split.
-- **Envelope Ranges**:
-  - `cement`: [102.0, 540.0] kg/m³
-  - `blast_furnace_slag`: [0.0, 359.4] kg/m³
-  - `fly_ash`: [0.0, 200.1] kg/m³
-  - `water`: [121.8, 247.0] kg/m³
-  - `superplasticizer`: [0.0, 32.2] kg/m³
-  - `coarse_aggregate`: [801.0, 1145.0] kg/m³
-  - `fine_aggregate`: [594.0, 992.6] kg/m³
-  - `age`: [1.0, 365.0] days
+## 3. Inputs & Validated Univariate Domain
+
+### Canonical 8-Feature Contract
+1. `cement`: `[102.0, 540.0]` kg/m³
+2. `blast_furnace_slag`: `[0.0, 359.4]` kg/m³
+3. `fly_ash`: `[0.0, 200.1]` kg/m³
+4. `water`: `[121.75, 247.0]` kg/m³
+5. `superplasticizer`: `[0.0, 32.2]` kg/m³
+6. `coarse_aggregate`: `[801.0, 1145.0]` kg/m³
+7. `fine_aggregate`: `[594.0, 992.6]` kg/m³
+8. `age`: `[1, 365]` whole integer days
+
+Also enforces plausible water/binder ratio `0.20 <= w/b <= 1.00`, where `w/b = water / (cement + blast_furnace_slag + fly_ash)` is distinct from `w/c = water / cement`.
 
 ---
 
-## 5. Known Limitations & Extrapolation Risks
-
-### Extrapolation Risks
-The model uses decision trees (XGBoost) which split on thresholds. Therefore, XGBoost is mathematically incapable of extrapolating beyond the min/max values of the training data. If you pass an input value outside the training envelope, the model will clamp its prediction to the nearest terminal tree leaf, making prediction error extremely high and unreliable.
-
-### Missing Physical Variables
-The model lacks critical chemical, mineral, and environmental variables that govern real-world concrete hydration, including:
-- **Cement Chemistry**: Cement type (e.g. Type I, II, III, V) and fineness.
-- **Aggregate Properties**: Shape, texture, grading curves, and absorption capacity.
-- **Environmental Parameters**: Curing temperature, humidity, and wind conditions.
-- **Admixture Chemistry**: Chemical families of water reducers or retarders.
-- **Testing Standard**: Testing specimen size (100x200mm vs 150x300mm cylinders) and loading rate.
-
----
-
-## 6. Engineering Review Disclaimer
-> [!WARNING]
-> **Required Engineering Review Disclaimer:** All predictions provided by the v0.1 model must be reviewed and approved by a licensed professional civil/structural engineer. The predictions are not a substitute for physical laboratory trials.
+## 4. Uncertainty & Distribution Caveats
+- **Tree Extrapolation Limit**: Decision tree ensembles split on axis-aligned thresholds and cannot extrapolate outside their training domain. AstraMix rejects out-of-range inputs without silent clamping.
+- **Joint Distribution Caveat**: Passing individual min/max feature range checks and a `w/b` ratio check does not prove that a multi-ingredient combination lies in a densely sampled region of the joint 8-dimensional training distribution.
+- **Aggregate Error Context**: The reported RMSE (`5.75 MPa`) and MAE (`4.04 MPa`) are aggregate test errors across held-out recipe groups, not calibrated per-recipe confidence intervals.

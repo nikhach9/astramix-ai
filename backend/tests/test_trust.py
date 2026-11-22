@@ -64,7 +64,11 @@ def test_predict_strength_preserves_legacy_and_adds_trust():
     assert "estimated_error_mae_mpa" in body
     assert "confidence_note" in body
     assert isinstance(body["warnings"], list)
-    assert body["estimated_error_rmse_mpa"] == 4.62
+    from astramix.ml.trust import get_active_validation_metrics
+
+    active_metrics = get_active_validation_metrics()
+    assert body["estimated_error_rmse_mpa"] == active_metrics["rmse_mpa"]
+    assert body["estimated_error_mae_mpa"] == active_metrics["mae_mpa"]
 
 def test_predict_strength_out_of_envelope_rejected_by_strict_contract():
     mix_bad_cement = {**VALID_MIX_DICT, "cement": 600.0}

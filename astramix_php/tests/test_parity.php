@@ -19,7 +19,7 @@ $total = count($fixtures['mixes']);
 foreach ($fixtures['mixes'] as $m) {
     $id = $m['id'];
     $inp = $m['input'];
-    $expectedStrength = (float)$m['prediction']['predicted_strength_mpa'];
+    $expectedStrength = (float)($m['prediction']['raw_predicted_strength_mpa'] ?? $m['prediction']['predicted_strength_mpa']);
 
     // Order: cement, blast_furnace_slag, fly_ash, water, superplasticizer, coarse_aggregate, fine_aggregate, age
     $vector = [

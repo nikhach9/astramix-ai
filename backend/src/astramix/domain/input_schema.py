@@ -186,16 +186,46 @@ def get_schema_artifact_path() -> Path:
 
 def load_versioned_input_schema() -> Dict[str, Any]:
     path = get_schema_artifact_path()
-    if path.exists():
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {
+    schema: Dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
-        "model_version": "v0.1",
+        "model_version": "v0.2-grouped",
         "best_model_name": "XGBoost",
         "canonical_feature_order": list(CANONICAL_FEATURE_ORDER),
         "features": ACTIVE_FEATURE_BOUNDS,
     }
+    if path.exists():
+        with open(path, "r", encoding="utf-8") as f:
+            schema = json.load(f)
+
+    try:
+        from astramix.ml.trust import get_active_validation_metrics, load_model_metadata
+
+        metrics = get_active_validation_metrics()
+        meta = load_model_metadata()
+        schema["model_version"] = metrics["model_version"]
+        schema["best_model_name"] = meta.get("best_model_name", schema.get("best_model_name", "XGBoost"))
+        schema["validation_metrics"] = {
+            "rmse_mpa": metrics["rmse_mpa"],
+            "mae_mpa": metrics["mae_mpa"],
+            "r2": metrics["r2"],
+            "exact_rmse_mpa": metrics["exact_rmse_mpa"],
+            "exact_mae_mpa": metrics["exact_mae_mpa"],
+            "protocol": meta.get("split_protocol", {}).get("name", "grouped_7_ingredient_recipe_shuffle_split_80_20"),
+            "train_rows": meta.get("train_row_count", 800),
+            "test_rows": meta.get("test_row_count", 205),
+            "train_recipe_groups": meta.get("train_recipe_groups", 341),
+            "test_recipe_groups": meta.get("test_recipe_groups", 86),
+            "historical_v0_1_random_split": meta.get("historical_v0_1_random_split_baseline"),
+        }
+        if "disclaimers" in schema and isinstance(schema["disclaimers"], dict):
+            schema["disclaimers"]["uncertainty"] = (
+                f"Aggregate validation error on held-out grouped recipes (RMSE = {metrics['rmse_mpa']:.2f} MPa, "
+                f"MAE = {metrics['mae_mpa']:.2f} MPa, R² = {metrics['r2']:.4f}); provides context only and is not "
+                "a calibrated per-recipe confidence interval or probability guarantee."
+            )
+    except Exception:
+        pass
+    return schema
 
 
 def parse_strict_finite_float(value: Any, field_name: str, label: str) -> float:

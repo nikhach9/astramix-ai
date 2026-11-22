@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 # Add backend/src and backend to sys.path
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "backend" / "src"))
 sys.path.insert(0, str(REPO_ROOT / "backend"))
 
@@ -262,10 +262,11 @@ def main() -> None:
             "input": mix,
             "prediction": {
                 "predicted_strength_mpa": float(res["predicted_strength_mpa"]),
+                "raw_predicted_strength_mpa": float(res.get("raw_predicted_strength_mpa", res["predicted_strength_mpa"])),
                 "water_cement_ratio": float(res["water_cement_ratio"]),
                 "water_binder_ratio": float(res["water_binder_ratio"]),
-                "estimated_error_rmse_mpa": float(res.get("estimated_error_rmse_mpa", 4.62)),
-                "estimated_error_mae_mpa": float(res.get("estimated_error_mae_mpa", 3.03)),
+                "estimated_error_rmse_mpa": float(res.get("estimated_error_rmse_mpa", 5.75)),
+                "estimated_error_mae_mpa": float(res.get("estimated_error_mae_mpa", 4.04)),
                 "trust_warnings": res.get("trust_warnings", []),
                 "trust_errors": res.get("trust_errors", []),
             },

@@ -111,3 +111,40 @@ def test_extra_column_fails_before_training(extra_col_dataset_path, temp_artifac
     """Test that extra columns fail validation."""
     with pytest.raises(ValueError, match="Schema validation failed.*Extra unknown columns"):
         train_strength_models(extra_col_dataset_path, temp_artifacts_dir)
+
+
+def test_grouped_recipe_split_has_zero_leakage_and_preserves_repeated_measurements(temp_artifacts_dir):
+    """
+    Verify on the actual 1,030-row UCI processed dataset that:
+    1. Exact full-row duplicates (25 rows) are removed while 13 legitimate repeated
+       measurements with distinct strengths are retained (1,005 deduplicated rows).
+    2. Grouping by the 7 constituent material quantities produces 427 unique recipe
+       groups with zero recipe overlap between train (341 groups) and test (86 groups).
+    3. Both the linear baseline and XGBoost are evaluated on the identical untouched
+       grouped test set and recorded with SHA-256 provenance in model_metadata.json.
+    """
+    from astramix.training.strength import analyze_dataset_duplicates_and_groups
+    from astramix.data.loader import load_processed_strength_dataset
+
+    repo_root = Path(__file__).resolve().parents[2]
+    dataset_path = repo_root / "data" / "processed" / "strength_dataset_v0_1.csv"
+    df_raw = load_processed_strength_dataset(dataset_path)
+    df_dedup, groups, prov = analyze_dataset_duplicates_and_groups(df_raw)
+
+    assert prov["raw_row_count"] == 1030
+    assert prov["exact_full_row_duplicates_removed"] == 25
+    assert prov["legitimate_repeated_measurements_retained"] == 13
+    assert prov["deduplicated_row_count"] == 1005
+    assert prov["unique_7_ingredient_recipe_groups"] == 427
+    assert len(df_dedup) == 1005
+    assert groups.nunique() == 427
+
+    metrics_df, metadata = train_strength_models(dataset_path, temp_artifacts_dir)
+    assert metadata["recipe_overlap_count"] == 0
+    assert metadata["train_row_count"] == 800
+    assert metadata["test_row_count"] == 205
+    assert metadata["train_recipe_groups"] == 341
+    assert metadata["test_recipe_groups"] == 86
+    assert metadata["best_model_name"] == "XGBoost"
+    assert metadata["selected_model_metrics"]["rmse_mpa"] < metadata["linear_baseline_metrics"]["rmse_mpa"]
+    assert "historical_v0_1_random_split_baseline" in metadata

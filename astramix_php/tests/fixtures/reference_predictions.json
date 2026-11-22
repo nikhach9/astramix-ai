@@ -15,11 +15,11 @@
         "age": 28
       },
       "prediction": {
-        "predicted_strength_mpa": 55.98517608642578,
+        "predicted_strength_mpa": 48.865665435791016,
         "water_cement_ratio": 0.5,
         "water_binder_ratio": 0.5,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -80,11 +80,11 @@
         "age": 28
       },
       "prediction": {
-        "predicted_strength_mpa": 49.514434814453125,
+        "predicted_strength_mpa": 42.30572509765625,
         "water_cement_ratio": 0.66,
         "water_binder_ratio": 0.4125,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -145,11 +145,11 @@
         "age": 3
       },
       "prediction": {
-        "predicted_strength_mpa": 38.4247932434082,
+        "predicted_strength_mpa": 36.467166900634766,
         "water_cement_ratio": 0.28,
         "water_binder_ratio": 0.28,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -210,11 +210,11 @@
         "age": 28
       },
       "prediction": {
-        "predicted_strength_mpa": 79.562255859375,
+        "predicted_strength_mpa": 62.95280456542969,
         "water_cement_ratio": 0.3,
         "water_binder_ratio": 0.3,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -275,11 +275,11 @@
         "age": 7
       },
       "prediction": {
-        "predicted_strength_mpa": 10.844395637512207,
+        "predicted_strength_mpa": 10.657614707946777,
         "water_cement_ratio": 1.3333333333333333,
         "water_binder_ratio": 0.5,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -340,11 +340,11 @@
         "age": 28
       },
       "prediction": {
-        "predicted_strength_mpa": 64.41429901123047,
+        "predicted_strength_mpa": 57.6524772644043,
         "water_cement_ratio": 0.304375,
         "water_binder_ratio": 0.2563157894736842,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -405,11 +405,11 @@
         "age": 28
       },
       "prediction": {
-        "predicted_strength_mpa": 21.32355308532715,
+        "predicted_strength_mpa": 22.731847763061523,
         "water_cement_ratio": 0.988,
         "water_binder_ratio": 0.988,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -470,11 +470,11 @@
         "age": 1
       },
       "prediction": {
-        "predicted_strength_mpa": 13.078673362731934,
+        "predicted_strength_mpa": 16.724275588989258,
         "water_cement_ratio": 0.4605263157894737,
         "water_binder_ratio": 0.4605263157894737,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -535,11 +535,11 @@
         "age": 90
       },
       "prediction": {
-        "predicted_strength_mpa": 52.628143310546875,
+        "predicted_strength_mpa": 56.71929168701172,
         "water_cement_ratio": 0.5333333333333333,
         "water_binder_ratio": 0.38095238095238093,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -600,11 +600,11 @@
         "age": 365
       },
       "prediction": {
-        "predicted_strength_mpa": 58.34060287475586,
+        "predicted_strength_mpa": 59.75358581542969,
         "water_cement_ratio": 0.5333333333333333,
         "water_binder_ratio": 0.38095238095238093,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -665,11 +665,11 @@
         "age": 28
       },
       "prediction": {
-        "predicted_strength_mpa": 32.83359909057617,
+        "predicted_strength_mpa": 29.313756942749023,
         "water_cement_ratio": 0.59375,
         "water_binder_ratio": 0.59375,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -699,9 +699,9 @@
       },
       "mix_lab_cards": {
         "strength": {
-          "status": "meets_target_within_uncertainty",
-          "color": "yellow",
-          "badge": "Caution: within model RMSE"
+          "status": "below_target",
+          "color": "red",
+          "badge": "Below target strength"
         },
         "cost": {
           "status": "lower_than_reference",
@@ -730,11 +730,11 @@
         "age": 56
       },
       "prediction": {
-        "predicted_strength_mpa": 58.3195686340332,
+        "predicted_strength_mpa": 51.03554916381836,
         "water_cement_ratio": 0.8888888888888888,
         "water_binder_ratio": 0.3018867924528302,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -795,11 +795,11 @@
         "age": 28
       },
       "prediction": {
-        "predicted_strength_mpa": 39.406551361083984,
+        "predicted_strength_mpa": 38.29707717895508,
         "water_cement_ratio": 0.7045454545454546,
         "water_binder_ratio": 0.37349397590361444,
-        "estimated_error_rmse_mpa": 4.62,
-        "estimated_error_mae_mpa": 3.03,
+        "estimated_error_rmse_mpa": 5.75,
+        "estimated_error_mae_mpa": 4.04,
         "trust_warnings": [],
         "trust_errors": []
       },
@@ -858,24 +858,24 @@
         "beta": 1.0
       },
       "success": true,
-      "is_optimum": true,
-      "solver_status": "optimal",
+      "is_optimum": false,
+      "solver_status": "best_candidate_found",
       "mix": {
-        "cement": 248.98,
+        "cement": 202.92,
         "water": 121.75,
-        "fine_aggregate": 759.98,
-        "coarse_aggregate": 1019.98,
-        "fly_ash": 119.95,
-        "blast_furnace_slag": 139.87,
-        "superplasticizer": 2.8,
+        "fine_aggregate": 617.46,
+        "coarse_aggregate": 822.34,
+        "fly_ash": 0.0,
+        "blast_furnace_slag": 0.0,
+        "superplasticizer": 0.0,
         "age": 28
       },
-      "predicted_strength_mpa": 55.16,
-      "water_cement_ratio": 0.489,
-      "water_binder_ratio": 0.2393,
-      "co2_kg_per_m3": 245.969,
-      "cost_per_m3": 80.81,
-      "objective_value": 326.7792
+      "predicted_strength_mpa": 40.59,
+      "water_cement_ratio": 0.6,
+      "water_binder_ratio": 0.6,
+      "co2_kg_per_m3": 189.864,
+      "cost_per_m3": 49.28,
+      "objective_value": 1.1319
     },
     {
       "input": {
@@ -886,24 +886,24 @@
         "beta": 1.0
       },
       "success": true,
-      "is_optimum": true,
-      "solver_status": "optimal",
+      "is_optimum": false,
+      "solver_status": "best_candidate_found",
       "mix": {
-        "cement": 289.98,
+        "cement": 243.5,
         "water": 121.75,
-        "fine_aggregate": 759.98,
-        "coarse_aggregate": 1019.98,
-        "fly_ash": 119.95,
-        "blast_furnace_slag": 139.87,
-        "superplasticizer": 2.8,
+        "fine_aggregate": 642.51,
+        "coarse_aggregate": 974.32,
+        "fly_ash": 0.0,
+        "blast_furnace_slag": 158.1,
+        "superplasticizer": 0.0,
         "age": 28
       },
-      "predicted_strength_mpa": 53.52,
-      "water_cement_ratio": 0.4199,
-      "water_binder_ratio": 0.2214,
-      "co2_kg_per_m3": 282.869,
-      "cost_per_m3": 85.73,
-      "objective_value": 368.5992
+      "predicted_strength_mpa": 45.16,
+      "water_cement_ratio": 0.5,
+      "water_binder_ratio": 0.3032,
+      "co2_kg_per_m3": 238.338,
+      "cost_per_m3": 66.41,
+      "objective_value": 1.4757
     },
     {
       "input": {
@@ -915,23 +915,23 @@
       },
       "success": false,
       "is_optimum": false,
-      "solver_status": "infeasible",
+      "solver_status": "no_feasible_candidate_found",
       "mix": {
-        "cement": 458.25,
-        "water": 147.41,
-        "fine_aggregate": 742.77,
-        "coarse_aggregate": 1014.57,
-        "fly_ash": 40.0,
-        "blast_furnace_slag": 79.99,
-        "superplasticizer": 7.27,
+        "cement": 507.12,
+        "water": 143.2,
+        "fine_aggregate": 753.58,
+        "coarse_aggregate": 1032.28,
+        "fly_ash": 28.24,
+        "blast_furnace_slag": 180.64,
+        "superplasticizer": 10.35,
         "age": 28
       },
-      "predicted_strength_mpa": 73.95,
-      "water_cement_ratio": 0.3217,
-      "water_binder_ratio": 0.2549,
-      "co2_kg_per_m3": 432.341,
-      "cost_per_m3": 109.92,
-      "objective_value": 542.266
+      "predicted_strength_mpa": 81.24,
+      "water_cement_ratio": 0.2824,
+      "water_binder_ratio": 0.2,
+      "co2_kg_per_m3": 485.552,
+      "cost_per_m3": 129.54,
+      "objective_value": 2.937
     }
   ]
 }

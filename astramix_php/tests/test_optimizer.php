@@ -41,9 +41,9 @@ foreach ($fixtures['optimizations'] as $idx => $opt) {
         $res['is_optimum'] ? 'true' : 'false'
     );
 
-    // Assert strength >= target - 0.05 if optimum
-    if ($res['is_optimum']) {
-        if ($res['predicted_strength_mpa'] < $targetStrength - 0.05) {
+    // Assert strength >= target if feasible
+    if ($res['success']) {
+        if ($res['predicted_strength_mpa'] < $targetStrength - 1e-6) {
             echo "FAILED: Predicted strength below target for feasible scenario #$idx" . PHP_EOL;
             exit(1);
         }
@@ -51,10 +51,14 @@ foreach ($fixtures['optimizations'] as $idx => $opt) {
             echo "FAILED: w/c ratio violated for scenario #$idx" . PHP_EOL;
             exit(1);
         }
+        if ($res['is_optimum'] !== false) {
+            echo "FAILED: Bounded candidate search must not claim global is_optimum=true" . PHP_EOL;
+            exit(1);
+        }
     } else {
-        // Assert infeasible matches
-        if ($opt['is_optimum'] === false) {
-            echo "Infeasible diagnostic correctly flagged without false optimum!" . PHP_EOL;
+        // Assert unsuccessful search matches
+        if ($opt['success'] === false) {
+            echo "Unsuccessful search diagnostic correctly flagged without false optimum!" . PHP_EOL;
         }
     }
 }

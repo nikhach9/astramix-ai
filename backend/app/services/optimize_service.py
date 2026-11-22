@@ -2,9 +2,16 @@
 Orchestration layer for mix optimization.
 """
 import numpy as np
-from astramix.optimization.optimizer import DESIGN_VARIABLES
-from astramix.optimization.optimizer import OptimizationConstraints as AstraMixOptimizationConstraints
-from astramix.optimization.optimizer import run_optimization
+from astramix.optimization.optimizer import (
+    DEFAULT_CO2_REFERENCE_KG_PER_M3,
+    DEFAULT_COST_REFERENCE_PER_M3,
+    DEFAULT_SEARCH_BUDGET,
+    DEFAULT_SEARCH_SEED,
+    DESIGN_VARIABLES,
+    SEARCH_METHOD_ID,
+    OptimizationConstraints as AstraMixOptimizationConstraints,
+    run_optimization,
+)
 
 from app.core.exceptions import AstraMixError, OptimizationError
 from app.ml import strength_predictor
@@ -46,6 +53,9 @@ def optimize_mix(request: OptimizeMixRequest) -> OptimizeMixResponse:
         else None
     )
 
+    seed = int(getattr(constraints, "seed", DEFAULT_SEARCH_SEED))
+    eval_budget = getattr(constraints, "evaluation_budget", None)
+
     try:
         result = run_optimization(
             astramix_constraints,
@@ -53,7 +63,10 @@ def optimize_mix(request: OptimizeMixRequest) -> OptimizeMixResponse:
             alpha=float(constraints.alpha),
             beta=float(constraints.beta),
             initial_guess=initial_guess,
-            max_iter=5,
+            unit_costs=request.unit_costs,
+            emission_factors=request.emission_factors,
+            seed=seed,
+            evaluation_budget=int(eval_budget) if eval_budget is not None else None,
         )
     except AstraMixError:
         raise
@@ -74,14 +87,30 @@ def optimize_mix(request: OptimizeMixRequest) -> OptimizeMixResponse:
         binder = mix_dict["cement"] + mix_dict["fly_ash"] + mix_dict["blast_furnace_slag"]
         wb_ratio = round(mix_dict["water"] / binder, 4) if binder > 0 else 0.0
 
-    is_optimum = getattr(result, "is_optimum", bool(result.success))
-    solver_status = getattr(result, "solver_status", "optimal" if result.success else "infeasible")
-    failure_reason = getattr(result, "failure_reason", None if result.success else "Target constraints could not be met.")
+    is_optimum = getattr(result, "is_optimum", False)
+    solver_status = getattr(
+        result,
+        "solver_status",
+        "best_candidate_found" if result.success else "no_feasible_candidate_found",
+    )
+    status_label = getattr(
+        result,
+        "status_label",
+        "Best feasible candidate found within search budget"
+        if result.success
+        else "No feasible candidate found within the search budget",
+    )
+    failure_reason = getattr(
+        result,
+        "failure_reason",
+        None if result.success else "No feasible candidate found within the search budget.",
+    )
 
     return OptimizeMixResponse(
         success=bool(result.success),
         is_optimum=bool(is_optimum),
         solver_status=solver_status,
+        status_label=status_label,
         failure_reason=failure_reason,
         mix=OptimizedMixResult(**mix_dict),
         predicted_strength_mpa=round(float(result.predicted_strength), 2),
@@ -90,5 +119,23 @@ def optimize_mix(request: OptimizeMixRequest) -> OptimizeMixResponse:
         co2_kg_per_m3=round(float(result.co2), 3),
         cost_per_m3=round(float(result.cost), 2),
         objective_value=round(float(result.objective_value), 4),
+        raw_weighted_objective=round(float(getattr(result, "raw_weighted_objective", 0.0)), 4),
+        normalized_co2=round(float(getattr(result, "normalized_co2", 0.0)), 6),
+        normalized_cost=round(float(getattr(result, "normalized_cost", 0.0)), 6),
+        co2_reference_kg_per_m3=float(
+            getattr(result, "co2_reference_kg_per_m3", DEFAULT_CO2_REFERENCE_KG_PER_M3)
+        ),
+        cost_reference_per_m3=float(
+            getattr(result, "cost_reference_per_m3", DEFAULT_COST_REFERENCE_PER_M3)
+        ),
+        search_method=str(getattr(result, "search_method", SEARCH_METHOD_ID)),
+        seed=int(getattr(result, "seed", seed)),
+        evaluation_budget=int(getattr(result, "evaluation_budget", DEFAULT_SEARCH_BUDGET)),
+        evaluations_used=int(getattr(result, "evaluations_used", 0)),
+        cache_hits=int(getattr(result, "cache_hits", 0)),
+        search_completed=bool(getattr(result, "search_completed", True)),
+        optimality_scope=str(
+            getattr(result, "optimality_scope", "heuristic_bounded_sample_no_global_guarantee")
+        ),
         warnings=list(result.warnings),
     )

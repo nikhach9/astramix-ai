@@ -150,11 +150,17 @@ $it("POST /api/v1/mix-lab/optimize satisfies strength and w/c constraints", func
     }
 
     $body = json_decode($res->getBody(), true);
-    if (($body['is_optimum'] ?? false) !== true) {
-        throw new Exception("Optimization failed to find optimum: " . json_encode($body));
+    if (($body['success'] ?? false) !== true) {
+        throw new Exception("Optimization failed to find feasible candidate: " . json_encode($body));
     }
-    if ($body['predicted_strength_mpa'] < 35.0 - 0.05) {
-        throw new Exception("Optimal strength ({$body['predicted_strength_mpa']}) < target 35.0");
+    if (($body['is_optimum'] ?? true) !== false) {
+        throw new Exception("Bounded search must not claim global is_optimum=true: " . json_encode($body));
+    }
+    if (($body['solver_status'] ?? '') !== 'best_candidate_found') {
+        throw new Exception("Expected solver_status=best_candidate_found, got: " . ($body['solver_status'] ?? ''));
+    }
+    if ($body['predicted_strength_mpa'] < 35.0 - 1e-6) {
+        throw new Exception("Candidate strength ({$body['predicted_strength_mpa']}) < target 35.0");
     }
     if ($body['water_cement_ratio'] > 0.55 + 1e-4) {
         throw new Exception("w/c ratio violated: " . $body['water_cement_ratio']);

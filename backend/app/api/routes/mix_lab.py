@@ -134,6 +134,8 @@ def post_mix_lab_optimize(request: MixLabOptimizeRequest) -> Dict[str, Any]:
     opt_req = OptimizeMixRequest(
         constraints=request.constraints,
         initial_guess=request.initial_guess,
+        unit_costs=request.unit_costs,
+        emission_factors=request.emission_factors,
     )
     opt_res = optimize_mix(opt_req)
 
@@ -171,16 +173,36 @@ def post_mix_lab_optimize(request: MixLabOptimizeRequest) -> Dict[str, Any]:
     except Exception:
         cards_eval = None
 
+    provenance = dict(cards_eval["provenance"]) if cards_eval and "provenance" in cards_eval else {}
+    provenance.update(
+        {
+            "search_method": opt_res.search_method,
+            "seed": opt_res.seed,
+            "evaluation_budget": opt_res.evaluation_budget,
+            "evaluations_used": opt_res.evaluations_used,
+            "cache_hits": opt_res.cache_hits,
+            "search_completed": opt_res.search_completed,
+            "optimality_scope": opt_res.optimality_scope,
+            "co2_reference_kg_per_m3": opt_res.co2_reference_kg_per_m3,
+            "cost_reference_per_m3": opt_res.cost_reference_per_m3,
+            "alpha_weight": float(request.constraints.alpha),
+            "beta_weight": float(request.constraints.beta),
+            "target_strength_mpa": float(request.constraints.target_strength_mpa),
+            "max_w_c_ratio": float(request.constraints.max_w_c_ratio),
+            "max_w_b_ratio": (
+                float(request.constraints.max_w_b_ratio)
+                if request.constraints.max_w_b_ratio is not None
+                else None
+            ),
+        }
+    )
+
     return {
         "success": opt_res.success,
         "is_optimum": opt_res.is_optimum,
         "solver_status": opt_res.solver_status,
         "failure_reason": opt_res.failure_reason,
-        "status_label": (
-            "Verified Feasible Candidate"
-            if opt_res.is_optimum
-            else "Optimization Infeasible — Diagnostic Candidate Only (Not an Optimum)"
-        ),
+        "status_label": opt_res.status_label,
         "mix": cand_dict,
         "predicted_strength_mpa": opt_res.predicted_strength_mpa,
         "water_cement_ratio": opt_res.water_cement_ratio,
@@ -188,7 +210,19 @@ def post_mix_lab_optimize(request: MixLabOptimizeRequest) -> Dict[str, Any]:
         "co2_kg_per_m3": opt_res.co2_kg_per_m3,
         "cost_per_m3": opt_res.cost_per_m3,
         "objective_value": opt_res.objective_value,
+        "raw_weighted_objective": opt_res.raw_weighted_objective,
+        "normalized_co2": opt_res.normalized_co2,
+        "normalized_cost": opt_res.normalized_cost,
+        "co2_reference_kg_per_m3": opt_res.co2_reference_kg_per_m3,
+        "cost_reference_per_m3": opt_res.cost_reference_per_m3,
+        "search_method": opt_res.search_method,
+        "seed": opt_res.seed,
+        "evaluation_budget": opt_res.evaluation_budget,
+        "evaluations_used": opt_res.evaluations_used,
+        "cache_hits": opt_res.cache_hits,
+        "search_completed": opt_res.search_completed,
+        "optimality_scope": opt_res.optimality_scope,
         "warnings": opt_res.warnings,
         "cards": cards_eval["cards"] if cards_eval else None,
-        "provenance": cards_eval["provenance"] if cards_eval else None,
+        "provenance": provenance if provenance else None,
     }

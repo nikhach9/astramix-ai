@@ -217,9 +217,11 @@ class MixLabController
             "is_optimum" => $optRes['is_optimum'],
             "solver_status" => $optRes['solver_status'],
             "failure_reason" => $optRes['failure_reason'],
-            "status_label" => $optRes['is_optimum']
-                ? "Verified Feasible Candidate"
-                : "Optimization Infeasible — Diagnostic Candidate Only (Not an Optimum)",
+            "status_label" => $optRes['status_label'] ?? (
+                $optRes['success']
+                    ? "Best feasible candidate found within search budget"
+                    : "No feasible candidate found within the search budget"
+            ),
             "mix" => $optRes['mix'],
             "predicted_strength_mpa" => $optRes['predicted_strength_mpa'],
             "water_cement_ratio" => $optRes['water_cement_ratio'],
@@ -227,6 +229,18 @@ class MixLabController
             "co2_kg_per_m3" => $optRes['co2_kg_per_m3'],
             "cost_per_m3" => $optRes['cost_per_m3'],
             "objective_value" => $optRes['objective_value'],
+            "raw_weighted_objective" => $optRes['raw_weighted_objective'] ?? 0.0,
+            "normalized_co2" => $optRes['normalized_co2'] ?? 0.0,
+            "normalized_cost" => $optRes['normalized_cost'] ?? 0.0,
+            "co2_reference_kg_per_m3" => $optRes['co2_reference_kg_per_m3'] ?? 352.8025,
+            "cost_reference_per_m3" => $optRes['cost_reference_per_m3'] ?? 83.00,
+            "search_method" => $optRes['search_method'] ?? "seeded_stratified_bounded_search_v1",
+            "seed" => $optRes['seed'] ?? 42,
+            "evaluation_budget" => $optRes['evaluation_budget'] ?? 120,
+            "evaluations_used" => $optRes['evaluations_used'] ?? 0,
+            "cache_hits" => $optRes['cache_hits'] ?? 0,
+            "search_completed" => $optRes['search_completed'] ?? true,
+            "optimality_scope" => $optRes['optimality_scope'] ?? "heuristic_bounded_sample_no_global_guarantee",
             "warnings" => $optRes['warnings'],
             "cards" => $cardsEval ? $cardsEval['cards'] : null,
             "provenance" => $cardsEval ? $cardsEval['provenance'] : null,

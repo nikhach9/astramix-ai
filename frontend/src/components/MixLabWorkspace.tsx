@@ -182,7 +182,46 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
         tolerance_pct: 5.0,
         currency: "USD",
       })
-        .then((data) => setEvalResult(data))
+        .then((data) => {
+          setEvalResult(data);
+          if (data?.cards) {
+            const strCard = data.cards.predicted_strength ?? data.cards.strength;
+            const co2Card = data.cards.estimated_embodied_emissions ?? data.cards.emissions;
+            const costCard = data.cards.estimated_ingredient_cost ?? data.cards.cost;
+            if (strCard && co2Card && costCard) {
+              saveLastReport({
+                createdAt: new Date().toISOString(),
+                mix: initialMixToEval,
+                provenance: data.provenance,
+                strength: {
+                  predictedStrengthMPa: Number(strCard.headline_value ?? 0),
+                  ageDays: Number(strCard.curing_age_days ?? initialMixToEval.ageDays),
+                  waterCementRatio: Number(data.provenance?.water_cement_ratio ?? 0),
+                  waterBinderRatio: Number(data.provenance?.water_binder_ratio ?? 0),
+                  modelVersion: data.provenance?.model_version ?? "v0.1",
+                  warnings: strCard.details?.warnings ?? [],
+                  estimatedErrorRMSEMPa: strCard.details?.estimated_error_rmse_mpa,
+                  estimatedErrorMAEMPa: strCard.details?.estimated_error_mae_mpa,
+                },
+                co2: {
+                  totalCo2KgPerM3: Number(
+                    co2Card.known_subtotal_co2_kg_per_m3 ?? co2Card.headline_value ?? 0
+                  ),
+                  breakdownKgPerM3: co2Card.details?.breakdown_kg_per_m3 ?? {},
+                  isComplete: Boolean(co2Card.is_complete ?? true),
+                },
+                cost: {
+                  currency: costCard.currency ?? "USD",
+                  totalCostPerM3: Number(
+                    costCard.known_subtotal_per_m3 ?? costCard.headline_value ?? 0
+                  ),
+                  breakdownPerM3: costCard.details?.breakdown_per_m3 ?? {},
+                  isComplete: Boolean(costCard.is_complete ?? true),
+                },
+              });
+            }
+          }
+        })
         .catch(() => null);
     }
   }, [isOptimizePage]);
@@ -255,6 +294,7 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
           saveLastReport({
             createdAt: new Date().toISOString(),
             mix,
+            provenance: data.provenance,
             strength: {
               predictedStrengthMPa: Number(strCard.headline_value ?? 0),
               ageDays: Number(strCard.curing_age_days ?? mix.ageDays),
@@ -268,11 +308,13 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
             co2: {
               totalCo2KgPerM3: Number(co2Card.known_subtotal_co2_kg_per_m3 ?? co2Card.headline_value ?? 0),
               breakdownKgPerM3: co2Card.details?.breakdown_kg_per_m3 ?? {},
+              isComplete: Boolean(co2Card.is_complete ?? true),
             },
             cost: {
               currency: costCard.currency ?? "USD",
               totalCostPerM3: Number(costCard.known_subtotal_per_m3 ?? costCard.headline_value ?? 0),
               breakdownPerM3: costCard.details?.breakdown_per_m3 ?? {},
+              isComplete: Boolean(costCard.is_complete ?? true),
             },
           });
         }
@@ -363,13 +405,25 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
         isOptimum: data.is_optimum,
         solverStatus: data.solver_status,
         failureReason: data.failure_reason,
-        statusLabel: data.status_label,
+        statusLabel:
+          data.status_label ??
+          (data.success
+            ? "Best feasible candidate found within search budget"
+            : "No feasible candidate found within the search budget"),
         warnings: data.warnings ?? [],
         objectiveValue: data.objective_value,
+        rawWeightedObjective: data.raw_weighted_objective,
+        searchMethod: data.search_method,
+        seed: data.seed,
+        evaluationBudget: data.evaluation_budget,
+        evaluationsUsed: data.evaluations_used,
+        co2Reference: data.co2_reference_kg_per_m3,
+        costReference: data.cost_reference_per_m3,
       });
 
+      const resolvedMix = data.mix ? fromCanonicalMixPayload(data.mix) : mix;
       if (data.mix) {
-        setMix(fromCanonicalMixPayload(data.mix));
+        setMix(resolvedMix);
       }
       if (data.cards) {
         setEvalResult({
@@ -379,6 +433,56 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
           provenance: data.provenance,
         });
       }
+
+      const strCard = data.cards?.predicted_strength ?? data.cards?.strength;
+      const co2Card = data.cards?.estimated_embodied_emissions ?? data.cards?.emissions;
+      const costCard = data.cards?.estimated_ingredient_cost ?? data.cards?.cost;
+      saveLastReport({
+        createdAt: new Date().toISOString(),
+        mix: resolvedMix,
+        provenance: data.provenance,
+        strength: {
+          predictedStrengthMPa: Number(data.predicted_strength_mpa ?? strCard?.headline_value ?? 0),
+          ageDays: Number(resolvedMix.ageDays),
+          waterCementRatio: Number(data.water_cement_ratio ?? 0),
+          waterBinderRatio: Number(data.water_binder_ratio ?? 0),
+          modelVersion: data.provenance?.model_version ?? "v0.1",
+          warnings: strCard?.details?.warnings ?? data.warnings ?? [],
+          estimatedErrorRMSEMPa: strCard?.details?.estimated_error_rmse_mpa,
+          estimatedErrorMAEMPa: strCard?.details?.estimated_error_mae_mpa,
+        },
+        co2: {
+          totalCo2KgPerM3: Number(data.co2_kg_per_m3 ?? co2Card?.known_subtotal_co2_kg_per_m3 ?? 0),
+          breakdownKgPerM3: co2Card?.details?.breakdown_kg_per_m3 ?? {},
+        },
+        cost: {
+          currency: costCard?.currency ?? "USD",
+          totalCostPerM3: Number(data.cost_per_m3 ?? costCard?.known_subtotal_per_m3 ?? 0),
+          breakdownPerM3: costCard?.details?.breakdown_per_m3 ?? {},
+        },
+        optimized: {
+          mix: resolvedMix,
+          predictedStrengthMPa: Number(data.predicted_strength_mpa ?? 0),
+          co2KgPerM3: Number(data.co2_kg_per_m3 ?? 0),
+          costPerM3: Number(data.cost_per_m3 ?? 0),
+          objectiveValue: Number(data.objective_value ?? 0),
+          rawWeightedObjective: Number(data.raw_weighted_objective ?? 0),
+          co2ReferenceKgPerM3: Number(data.co2_reference_kg_per_m3 ?? 352.8025),
+          costReferencePerM3: Number(data.cost_reference_per_m3 ?? 83.0),
+          waterCementRatio: Number(data.water_cement_ratio ?? 0),
+          waterBinderRatio: Number(data.water_binder_ratio ?? 0),
+          success: Boolean(data.success),
+          isOptimum: Boolean(data.is_optimum),
+          solverStatus: data.solver_status,
+          statusLabel: data.status_label,
+          failureReason: data.failure_reason,
+          searchMethod: data.search_method,
+          seed: data.seed,
+          evaluationBudget: data.evaluation_budget,
+          evaluationsUsed: data.evaluations_used,
+          warnings: data.warnings ?? [],
+        },
+      });
     } catch (err) {
       if (err instanceof ApiError) {
         setBannerError(err.message);
@@ -883,14 +987,14 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
           {isOptimizePage && optStatusInfo && (
             <div
               className={`rounded-xl border p-4 text-xs ${
-                optStatusInfo.isOptimum
+                optStatusInfo.success
                   ? "border-[#146C43]/40 bg-[#E6F4EC] text-[#146C43]"
                   : "border-[#B42318]/40 bg-[#FCE9E7] text-[#B42318]"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 font-bold text-sm">
-                  {optStatusInfo.isOptimum ? (
+                  {optStatusInfo.success ? (
                     <CheckCircle2 className="h-4 w-4 text-[#146C43]" />
                   ) : (
                     <AlertTriangle className="h-4 w-4 text-[#B42318]" />
@@ -908,12 +1012,23 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
               </div>
               {optStatusInfo.failureReason && (
                 <p className="mt-1.5 font-semibold">
-                  Infeasibility reason: {optStatusInfo.failureReason}
+                  Search diagnostic: {optStatusInfo.failureReason}
                 </p>
               )}
               <p className="mt-1 text-[#536574]">
-                Solver status: <code>{optStatusInfo.solverStatus}</code> · Weighted objective:{" "}
+                Solver status: <code>{optStatusInfo.solverStatus}</code> · Normalized objective:{" "}
                 <code>{optStatusInfo.objectiveValue}</code>
+                {optStatusInfo.searchMethod ? (
+                  <>
+                    {" "}
+                    · Method: <code>{optStatusInfo.searchMethod}</code> (seed{" "}
+                    <code>{optStatusInfo.seed ?? 42}</code>,{" "}
+                    <code>
+                      {optStatusInfo.evaluationsUsed ?? 0}/{optStatusInfo.evaluationBudget ?? 120}
+                    </code>{" "}
+                    evals)
+                  </>
+                ) : null}
               </p>
             </div>
           )}

@@ -73,7 +73,25 @@ export interface OptimizedMixResult {
   co2KgPerM3: number;
   costPerM3: number;
   objectiveValue: number;
+  rawWeightedObjective?: number;
+  normalizedCo2?: number;
+  normalizedCost?: number;
+  co2ReferenceKgPerM3?: number;
+  costReferencePerM3?: number;
+  waterCementRatio?: number;
+  waterBinderRatio?: number;
   success: boolean;
+  isOptimum?: boolean;
+  solverStatus?: string;
+  statusLabel?: string;
+  failureReason?: string | null;
+  searchMethod?: string;
+  seed?: number;
+  evaluationBudget?: number;
+  evaluationsUsed?: number;
+  cacheHits?: number;
+  searchCompleted?: boolean;
+  optimalityScope?: string;
   warnings: string[];
 }
 
@@ -83,7 +101,25 @@ export interface OptimizedMixResultApi {
   co2_kg_per_m3: number;
   cost_per_m3: number;
   objective_value: number;
+  raw_weighted_objective?: number;
+  normalized_co2?: number;
+  normalized_cost?: number;
+  co2_reference_kg_per_m3?: number;
+  cost_reference_per_m3?: number;
+  water_cement_ratio?: number;
+  water_binder_ratio?: number;
   success: boolean;
+  is_optimum?: boolean;
+  solver_status?: string;
+  status_label?: string;
+  failure_reason?: string | null;
+  search_method?: string;
+  seed?: number;
+  evaluation_budget?: number;
+  evaluations_used?: number;
+  cache_hits?: number;
+  search_completed?: boolean;
+  optimality_scope?: string;
   warnings: string[];
 }
 

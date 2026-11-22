@@ -280,18 +280,19 @@ def test_optimizer_distinguishes_wc_and_wb_and_reports_infeasibility():
     assert res_ok.status_code == 200
     body_ok = res_ok.json()
     assert body_ok["success"] is True
-    assert body_ok["is_optimum"] is True
-    assert body_ok["solver_status"] == "optimal"
+    assert body_ok["is_optimum"] is False
+    assert body_ok["solver_status"] == "best_candidate_found"
+    assert "Best feasible candidate found" in body_ok["status_label"]
     mix = body_ok["mix"]
     assert 102.0 <= mix["cement"] <= 540.0
     assert 121.75 <= mix["water"] <= 247.0
     assert body_ok["water_cement_ratio"] == pytest.approx(mix["water"] / mix["cement"], abs=1e-3)
     binder = mix["cement"] + mix["fly_ash"] + mix["blast_furnace_slag"]
     assert body_ok["water_binder_ratio"] == pytest.approx(mix["water"] / binder, abs=1e-3)
-    assert body_ok["water_cement_ratio"] <= 0.55 + 0.005
-    assert body_ok["water_binder_ratio"] <= 0.45 + 0.005
+    assert body_ok["water_cement_ratio"] <= 0.55 + 1e-4
+    assert body_ok["water_binder_ratio"] <= 0.45 + 1e-4
 
-    # Infeasible optimization (unreachable target strength 140 MPa)
+    # Unsuccessful optimization (unreachable target strength 140 MPa)
     res_inf = client.post(
         "/api/v1/mix-lab/optimize",
         json={
@@ -306,9 +307,9 @@ def test_optimizer_distinguishes_wc_and_wb_and_reports_infeasibility():
     body_inf = res_inf.json()
     assert body_inf["success"] is False
     assert body_inf["is_optimum"] is False
-    assert body_inf["solver_status"] == "infeasible"
+    assert body_inf["solver_status"] == "no_feasible_candidate_found"
     assert body_inf["failure_reason"] is not None
-    assert "Not an Optimum" in body_inf["status_label"]
+    assert "No feasible candidate found" in body_inf["status_label"]
 
 
 # --- 3. Materials Market 50-Country Refresh, Location Suggestions, Unit Normalization, Basket & Order Pricing ---

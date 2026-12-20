@@ -15,7 +15,10 @@ export function OptimizedMixSummary({ result }: OptimizedMixSummaryProps) {
           Optimization result
         </h3>
         <Badge variant={result.success ? "success" : "warning"}>
-          {result.success ? "Converged" : "Did not converge"}
+          {result.statusLabel ??
+            (result.success
+              ? "Best feasible candidate found within search budget"
+              : "No feasible candidate found within the search budget")}
         </Badge>
       </div>
 
@@ -30,7 +33,12 @@ export function OptimizedMixSummary({ result }: OptimizedMixSummaryProps) {
       </div>
 
       <p className="font-mono text-xs text-ink-faint">
-        Objective value: {result.objectiveValue.toFixed(4)}
+        Normalized objective: {result.objectiveValue.toFixed(4)}
+        {result.searchMethod ? ` · Method: ${result.searchMethod}` : ""}
+        {result.seed !== undefined ? ` · Seed: ${result.seed}` : ""}
+        {result.evaluationsUsed !== undefined && result.evaluationBudget !== undefined
+          ? ` · Budget: ${result.evaluationsUsed}/${result.evaluationBudget} evals`
+          : ""}
       </p>
 
       {result.warnings.length > 0 && (

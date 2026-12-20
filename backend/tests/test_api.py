@@ -24,7 +24,7 @@ def test_predict_strength_success():
     assert data["success"] is True
     assert "predicted_strength_mpa" in data
     assert data["age"] == 28.0
-    assert data["model_version"] == "v0.1"
+    assert data["model_version"] in ("v0.1", "v0.2-grouped")
     assert data["water_cement_ratio"] == 180.0 / 300.0
     assert data["water_binder_ratio"] == 180.0 / 300.0
 

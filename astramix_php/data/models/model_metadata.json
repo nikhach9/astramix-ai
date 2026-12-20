@@ -1,0 +1,187 @@
+{
+    "dataset_path": "data/processed/strength_dataset_v0_1.csv",
+    "dataset_sha256": "befc0ecc70f11afdb2ae65b82ce8a39f33911cb50275f6368e58c5730c846b82",
+    "dataset_row_count": 1030,
+    "deduplicated_row_count": 1005,
+    "unique_recipe_groups": 427,
+    "train_row_count": 800,
+    "train_recipe_groups": 341,
+    "test_row_count": 205,
+    "test_recipe_groups": 86,
+    "recipe_overlap_count": 0,
+    "duplicate_provenance": {
+        "raw_row_count": 1030,
+        "exact_full_row_duplicates_removed": 25,
+        "rows_involved_in_exact_duplicates": 36,
+        "feature_8col_duplicates_in_raw": 38,
+        "legitimate_repeated_measurements_retained": 13,
+        "deduplicated_row_count": 1005,
+        "unique_7_ingredient_recipe_groups": 427,
+        "grouping_columns": [
+            "cement",
+            "blast_furnace_slag",
+            "fly_ash",
+            "water",
+            "superplasticizer",
+            "coarse_aggregate",
+            "fine_aggregate"
+        ],
+        "duplicate_policy": "Remove only exact 9-column duplicate rows (all 8 features and target identical) before splitting; preserve all repeated laboratory measurements where identical ingredient+age inputs have distinct measured strengths."
+    },
+    "split_protocol": {
+        "name": "grouped_7_ingredient_recipe_shuffle_split_80_20",
+        "grouping_key": "7 constituent material quantities (excluding age and target)",
+        "test_size": 0.2,
+        "seed": 42,
+        "cv_protocol": "5-fold GroupKFold on training partition only",
+        "preprocessing_fit_scope": "fit strictly on training fold / training partition only",
+        "selection_criterion": "lowest mean GroupKFold CV RMSE on development partition"
+    },
+    "feature_columns": [
+        "cement",
+        "blast_furnace_slag",
+        "fly_ash",
+        "water",
+        "superplasticizer",
+        "coarse_aggregate",
+        "fine_aggregate",
+        "age"
+    ],
+    "target_column": "compressive_strength_mpa",
+    "trained_model_names": [
+        "LinearRegression",
+        "RandomForest",
+        "GradientBoosting",
+        "XGBoost",
+        "XGBoost_Tuned"
+    ],
+    "selected_candidate_variant": "XGBoost_Tuned",
+    "best_model_name": "XGBoost",
+    "selected_model_metrics": {
+        "cv_rmse_mpa": 5.5884,
+        "cv_mae_mpa": 4.1232,
+        "cv_r2": 0.8728,
+        "rmse_mpa": 5.7499,
+        "mae_mpa": 4.0369,
+        "r2": 0.8957
+    },
+    "linear_baseline_metrics": {
+        "cv_rmse_mpa": 10.3333,
+        "cv_mae_mpa": 8.2427,
+        "cv_r2": 0.5639,
+        "rmse_mpa": 10.7238,
+        "mae_mpa": 8.4762,
+        "r2": 0.6372
+    },
+    "all_candidate_metrics": [
+        {
+            "model": "LinearRegression",
+            "cv_rmse_mpa": 10.3333,
+            "cv_mae_mpa": 8.2427,
+            "cv_r2": 0.5639,
+            "test_rmse_mpa": 10.7238,
+            "test_mae_mpa": 8.4762,
+            "test_r2": 0.6372
+        },
+        {
+            "model": "RandomForest",
+            "cv_rmse_mpa": 6.0518,
+            "cv_mae_mpa": 4.4704,
+            "cv_r2": 0.8521,
+            "test_rmse_mpa": 5.9942,
+            "test_mae_mpa": 4.1628,
+            "test_r2": 0.8867
+        },
+        {
+            "model": "GradientBoosting",
+            "cv_rmse_mpa": 6.005,
+            "cv_mae_mpa": 4.5596,
+            "cv_r2": 0.854,
+            "test_rmse_mpa": 6.5869,
+            "test_mae_mpa": 4.6946,
+            "test_r2": 0.8631
+        },
+        {
+            "model": "XGBoost",
+            "cv_rmse_mpa": 5.9108,
+            "cv_mae_mpa": 4.223,
+            "cv_r2": 0.8576,
+            "test_rmse_mpa": 6.2343,
+            "test_mae_mpa": 4.2508,
+            "test_r2": 0.8774
+        },
+        {
+            "model": "XGBoost_Tuned",
+            "cv_rmse_mpa": 5.5884,
+            "cv_mae_mpa": 4.1232,
+            "cv_r2": 0.8728,
+            "test_rmse_mpa": 5.7499,
+            "test_mae_mpa": 4.0369,
+            "test_r2": 0.8957
+        }
+    ],
+    "historical_v0_1_random_split_baseline": {
+        "protocol": "random_row_split_80_20_with_duplicates_v0_1",
+        "note": "Historical v0.1 random 80/20 row split (train_test_split random_state=42 on all 1,030 rows). In that split, 150 of 206 test rows shared their 7 ingredient quantities with training rows at different ages. Exact stored v0.1 XGBoost artifact reproduced RMSE=4.6063 MPa, MAE=2.9964 MPa, R2=0.91766 (rounded in legacy v0.1 docs/constants to RMSE=4.62 MPa, MAE=3.03 MPa).",
+        "dataset_rows": 1030,
+        "train_rows": 824,
+        "test_rows": 206,
+        "test_rows_sharing_recipe_with_train": 150,
+        "xgboost_exact_reproduced": {
+            "rmse_mpa": 4.6063,
+            "mae_mpa": 2.9964,
+            "r2": 0.9177
+        },
+        "linear_regression_exact_reproduced": {
+            "rmse_mpa": 9.7965,
+            "mae_mpa": 7.7456,
+            "r2": 0.6276
+        },
+        "legacy_documented_constants": {
+            "rmse_mpa": 4.62,
+            "mae_mpa": 3.03,
+            "r2": 0.917
+        }
+    },
+    "model_parameters": {
+        "LinearRegression": {
+            "preprocessing": "StandardScaler(fit_on_train_only)",
+            "fit_intercept": true
+        },
+        "RandomForest": {
+            "n_estimators": 200,
+            "random_state": 42
+        },
+        "GradientBoosting": {
+            "n_estimators": 100,
+            "learning_rate": 0.1,
+            "max_depth": 3,
+            "random_state": 42
+        },
+        "XGBoost": {
+            "n_estimators": 100,
+            "learning_rate": 0.3,
+            "max_depth": 6,
+            "random_state": 42
+        },
+        "XGBoost_Tuned": {
+            "n_estimators": 250,
+            "learning_rate": 0.06,
+            "max_depth": 4,
+            "subsample": 0.85,
+            "colsample_bytree": 0.85,
+            "random_state": 42
+        }
+    },
+    "dependency_versions": {
+        "python_sklearn": "1.9.1",
+        "numpy": "2.4.6",
+        "pandas": "3.1.1",
+        "xgboost": "2.1.4"
+    },
+    "metrics_path": "artifacts/metrics/strength/baseline/comparison.csv",
+    "split_assignments_path": "artifacts/metrics/strength/baseline/grouped_split_assignments.csv",
+    "training_datetime": "2026-11-22T18:55:48.767300Z",
+    "model_version": "v0.2-grouped",
+    "project_version": "v0.1"
+}

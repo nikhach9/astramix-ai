@@ -1,83 +1,86 @@
 import React from "react";
 import Link from "next/link";
+import { AstraMixLogo } from "@/components/layout/AstraMixLogo";
 
 export function Footer() {
   return (
-    <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-12 transition-colors">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-slate-100 dark:border-slate-800">
-          {/* Left Brand Summary */}
-          <div className="md:col-span-6 flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <div className="h-7 w-7 rounded-lg bg-blue-600 text-white font-mono font-bold flex items-center justify-center text-sm shadow-xs">
-                A
-              </div>
-              <span className="text-lg font-black tracking-tight text-slate-900 dark:text-slate-100">
-                AstraMix AI
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md leading-relaxed">
-              AI-assisted sustainable concrete mix design, cost optimization, compressive strength prediction, and carbon footprint reduction platform.
+    <footer className="border-t border-[#D8DFDF] bg-[#FFFFFF] text-[#172D44] no-print">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-10">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-[#D8DFDF]">
+          <div className="md:col-span-5 space-y-3">
+            <Link href="/" className="inline-flex">
+              <AstraMixLogo iconSize={28} />
+            </Link>
+            <p className="text-xs text-[#536574] max-w-md leading-relaxed">
+              Concrete mix design and materials procurement software. Predictions and optimization
+              outputs are preliminary engineering tools and do not replace laboratory trial batches,
+              cylinder break tests, or structural code review.
+            </p>
+            <p className="text-xs text-[#172D44]">
+              <span className="font-semibold">Nikolay Khachatryan</span>{" "}
+              <span className="text-[#536574]">— Founder &amp; Lead Developer</span>
             </p>
           </div>
 
-          {/* Quick Links Column */}
-          <div className="md:col-span-3">
-            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider mb-3">
-              Platform Tools
-            </h4>
-            <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
+          <div className="md:col-span-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#536574] mb-3">
+              Platform
+            </h2>
+            <ul className="space-y-2 text-xs text-[#172D44]">
               <li>
-                <Link href="/" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
-                  Home Overview
+                <Link href="/mix-lab" className="hover:text-[#176B65] transition-colors">
+                  Mix Lab — Prediction &amp; Optimization
                 </Link>
               </li>
               <li>
-                <Link href="/optimize" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors font-semibold text-blue-600 dark:text-blue-400">
-                  Concrete Mix Optimizer
+                <Link href="/materials-market" className="hover:text-[#176B65] transition-colors">
+                  Materials Market — Supplier Directory
                 </Link>
               </li>
               <li>
-                <Link href="/predict" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
-                  Strength Predictor
+                <Link href="/report" className="hover:text-[#176B65] transition-colors">
+                  Reports — Printable Mix Summary
                 </Link>
               </li>
               <li>
-                <Link href="/compare" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
-                  Model Benchmarks
+                <Link href="/research" className="hover:text-[#176B65] transition-colors">
+                  Research — Methodology &amp; Validation
                 </Link>
               </li>
             </ul>
           </div>
 
-          {/* Research & Project Column */}
           <div className="md:col-span-3">
-            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider mb-3">
-              Research &amp; Science
-            </h4>
-            <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#536574] mb-3">
+              Documentation
+            </h2>
+            <ul className="space-y-2 text-xs text-[#172D44]">
               <li>
-                <Link href="/projects/astramix" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
-                  Methodology &amp; Model Cards
+                <Link href="/research#model-evaluation" className="hover:text-[#176B65] transition-colors">
+                  Model Evaluation &amp; Bounds
                 </Link>
               </li>
               <li>
-                <Link href="/about" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
-                  About Research Project
+                <Link href="/research#limitations" className="hover:text-[#176B65] transition-colors">
+                  Engineering Limitations
                 </Link>
               </li>
               <li>
-                <Link href="/report" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
-                  Validation Report Preview
+                <Link href="/research#founder" className="hover:text-[#176B65] transition-colors">
+                  Founder &amp; Development History
                 </Link>
               </li>
             </ul>
           </div>
         </div>
 
-        <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400 font-mono">
-          <p>&copy; {new Date().getFullYear()} AstraMix AI — Civil Engineering &amp; Computational Material Science.</p>
-          <p>Version 0.1 · Academic &amp; Engineering Research Software</p>
+        <div className="pt-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[#536574]">
+          <p>
+            &copy; {new Date().getFullYear()} AstraMix AI · Founded and developed by Nikolay Khachatryan.
+          </p>
+          <p className="font-mono text-[11px] tabular-nums">
+            Model v0.2-grouped (XGBoost, UCI 1,030-mix domain) · Schema v1.0.0
+          </p>
         </div>
       </div>
     </footer>

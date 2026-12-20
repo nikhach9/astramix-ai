@@ -2,23 +2,24 @@
 
 AstraMix AI is an end-to-end web application and machine learning platform designed to predict concrete compressive strength, estimate environmental footprint (CO₂ emissions), estimate manufacturing costs, and perform multi-objective mix design optimization. 
 
-Built at the intersection of **civil engineering material science** and **applied machine learning**, the system replaces empirical trial-and-error recipe casting with algorithmic optimization while wrapping predictions in a transparent, scientific trust layer.
+Built at the intersection of **civil engineering material science** and **applied machine learning**, the system supports preliminary concrete recipe design and sustainability comparison while wrapping predictions in an honest trust and provenance layer. It does not replace physical laboratory trial batching or structural testing.
 
 ---
 
 ## 🚀 Key Features
-1. **Compressive Strength Prediction**: Evaluates raw concrete recipe formulations utilizing a trained XGBoost tree-ensemble regression model.
-2. **CO₂ Emission Estimation**: Computes the carbon footprint (kg/m³) of mix designs using standard environmental emission factors.
-3. **Material Cost Estimation**: Estimates raw material costs ($/m³) using physical price factor databases.
-4. **Constrained Multi-Objective Optimization**: Employs a Sequential Least Squares Programming (SLSQP) solver to search for mix recipes that meet target strength constraints while minimizing weighted cost and carbon.
-5. **Scientific Trust Layer**: Implements input boundaries validation, offline feature importance diagnostics, model limitations card, and validation error margins (RMSE/MAE).
+1. **Compressive Strength Prediction**: Evaluates standard 8-feature concrete mix formulations utilizing a trained XGBoost tree-ensemble regression model evaluated on held-out grouped recipes.
+2. **CO₂ Emission Estimation**: Computes the cradle-to-gate (A1–A3) material carbon footprint (kg CO₂e/m³) of mix designs, flagging incomplete estimates whenever an active ingredient factor is missing.
+3. **Material Cost Estimation**: Estimates ingredient costs (`/m³`) using exact Decimal arithmetic and physical price factor tables without silently treating missing prices as zero.
+4. **Constrained Multi-Objective Optimization**: Employs a deterministic seeded bounded candidate search (`seeded_stratified_bounded_search_v1`) within the validated UCI training domain to find feasible mixes meeting target strength, `w/c` (`water / cement`), and `w/b` (`water / total binder`) limits while minimizing normalized cost and carbon.
+5. **Scientific Trust & Provenance Layer**: Enforces strict domain bounds, distinguishes feasibility from global optimality, reports aggregate validation error context from versioned model metadata, and records full reproducibility provenance.
 
 ---
 
 ## 🛠️ Technology Stack
-- **Backend API**: FastAPI (Python 3.11), Uvicorn, Pydantic v2
+- **Canonical Reference Backend API**: FastAPI (Python 3.11), Uvicorn, Pydantic v2
+- **cPanel Static-Hosting Parity Backend**: Pure PHP 8.2+ (`astramix_php/`) with native XGBoost JSON tree-ensemble inference (`max diff ≤ 2.2e-5 MPa` vs. Python across all 13 reference mixes). Note: strength prediction and candidate evaluation match across both runtimes, whereas bounded mix optimization uses each runtime's deterministic PRNG (NumPy PCG64 in Python vs. deterministic PHP PRNG), so Python and PHP enforce identical constraints and normalized objectives but can return different feasible candidates rather than bit-identical optimization vectors.
 - **Machine Learning**: XGBoost, Scikit-Learn, Joblib, Pandas, NumPy
-- **Optimization Solver**: SciPy (SLSQP solver)
+- **Constrained Search**: Deterministic seeded stratified bounded search + local perturbation (`astramix.optimization.optimizer`)
 - **Frontend App**: Next.js (v14.2.35), React, TypeScript, TailwindCSS
 - **Orchestration / CI**: Docker, Docker Compose, GitHub Actions
 
@@ -185,18 +186,24 @@ curl -X POST http://localhost:8000/api/v1/optimize-mix \
 
 ---
 
-## 📊 Model Performance Metrics
-The selected XGBoost Regressor model (`xgboost.joblib`) was evaluated on a 20% held-out test split of the UCI Concrete Strength dataset (1,030 total rows):
-- **Root Mean Squared Error (RMSE)**: 4.62 MPa
-- **Mean Absolute Error (MAE)**: 3.03 MPa
-- **R² Score**: 0.917
+## 📊 Model Performance & Grouped Recipe Evaluation Protocol
+The UCI Concrete Compressive Strength dataset (`1,030` rows, SHA-256 `befc0ecc...`) contains `25` exact full-row duplicates and `13` legitimate repeated laboratory measurements (identical 8 inputs with distinct measured strengths), leaving `1,005` deduplicated rows across `427` unique 7-ingredient recipes (excluding curing age and target).
+
+In the historical v0.1 random 80/20 row split (`824` train / `206` test), `150` of `206` test rows shared their 7 ingredient quantities with training rows at different curing ages, yielding an overly optimistic random-split test RMSE of `4.6063 MPa`, MAE of `2.9964 MPa`, and $R^2 = 0.9177$ (historically rounded in v0.1 docs to `4.62 MPa` / `3.03 MPa`).
+
+To evaluate generalization to **unseen concrete recipes**, AstraMix v0.2-grouped removes exact 9-column duplicates (while retaining repeated measurements), groups rows by their 7 constituent material quantities, reserves an untouched 20% grouped test partition (`800` train rows across `341` recipes; `205` test rows across `86` recipes; `0` recipe overlap), and selects models via 5-fold `GroupKFold` cross-validation strictly within the training partition:
+
+- **Linear Regression Baseline (StandardScaler + OLS)**: 5-fold GroupKFold CV RMSE `10.3333 MPa` · Untouched Grouped Test RMSE `10.7238 MPa`, MAE `8.4762 MPa`, $R^2 = 0.6372$
+- **XGBoost Default**: 5-fold GroupKFold CV RMSE `5.9108 MPa` · Untouched Grouped Test RMSE `6.2343 MPa`, MAE `4.2508 MPa`, $R^2 = 0.8774$
+- **Random Forest**: 5-fold GroupKFold CV RMSE `6.0518 MPa` · Untouched Grouped Test RMSE `5.9942 MPa`, MAE `4.1628 MPa`, $R^2 = 0.8867$
+- **XGBoost Selected (`xgboost.joblib`, v0.2-grouped)**: 5-fold GroupKFold CV RMSE `5.5884 MPa` · Untouched Grouped Test RMSE **`5.7499 MPa`** (`5.75 MPa`), MAE **`4.0369 MPa`** (`4.04 MPa`), **$R^2 = 0.8957$**
 
 ---
 
-## 🛡️ Scientific Trust Layer & Verification
-Machine learning models based on decision trees cannot extrapolate safely outside their training bounds. AstraMix AI v0.1 mitigates this risk by:
-- **Envelope Validation**: Checking inputs against the min/max limits of the dataset (e.g. `cement` range: `[102.0, 540.0] kg/m³`) and returning non-blocking extrapolation warnings.
-- **Explainability**: Offering feature weights in `artifacts/reports/strength/feature_importance_v0_1.csv` showing factors influencing hydration strength.
+## 🛡️ Scientific Trust Layer & Scope Boundaries
+- **Univariate Envelope Screen**: Validates inputs against the training domain bounds (`[102.0, 540.0] kg/m³` cement, integer age `[1, 365]` days) without silent clamping. Note that passing univariate min/max checks does not prove a multi-ingredient combination is inside the joint training distribution.
+- **Aggregate Error Context**: Reported RMSE (`5.75 MPa`) and MAE (`4.04 MPa`) represent aggregate validation error on held-out grouped recipes, not calibrated per-recipe confidence intervals or probability guarantees.
+- **Strict Scope**: The model estimates laboratory cylinder compressive strength from 7 standard concrete ingredients and curing age. It does not model basalt-fiber effects, flexural/tensile strength, slump/rheology, or structural code compliance.
 
 ---
 

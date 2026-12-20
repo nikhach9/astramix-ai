@@ -3,7 +3,7 @@
 ---
 
 ## Abstract
-AstraMix AI is an open-source, sustainable concrete mix design platform that integrates machine learning strength prediction with multi-objective optimization. By enabling civil engineers to input raw concrete mix proportions and curing age, the platform dynamically predicts compressive strength, estimates total CO₂ emission factors, and calculates raw material costs. Furthermore, it incorporates a Sequential Least Squares Programming (SLSQP) optimization solver to discover bounded recipe mixes that satisfy target strength criteria while minimizing economic and environmental costs. To bridge the gap between machine learning model outputs and real-world engineering accountability, AstraMix AI v0.1 implements a scientific trust layer featuring training-envelope validations, offline feature importance diagnostics, and detailed validation error references.
+AstraMix AI is an open-source, sustainable concrete mix design platform that integrates machine learning strength prediction with constrained bounded search and material cost/emissions comparison. By enabling users to input standard concrete mix proportions and curing age, the platform predicts laboratory cylinder compressive strength, estimates cradle-to-gate embodied CO₂ emissions, and calculates ingredient costs. It incorporates a deterministic seeded bounded candidate search to find feasible recipes that satisfy target strength, water/cement (`w/c`), and water/binder (`w/b`) limits while minimizing normalized economic and environmental costs. AstraMix AI implements a transparent trust and provenance layer featuring domain-envelope validation, grouped unseen-recipe evaluation metrics, incomplete-factor safeguards, and full reproducibility metadata.
 
 ---
 
@@ -21,10 +21,11 @@ Sustainable concrete mix design is a critical global challenge:
 AstraMix AI is organized into a clean, decoupled client-server architecture.
 
 ### Backend Architecture
-- **Web Layer**: FastAPI provides high-performance, asynchronous endpoints with automated OpenAPI documentation.
-- **Model Inference**: Integrates a pre-trained XGBoost Regressor loaded via `joblib`.
-- **Optimization Solver**: Implements SciPy's SLSQP algorithm protected by a global thread lock to prevent sequential memory corruption.
-- **Sustainability & Cost Modules**: Physical models that compute total footprints using standardized raw material factors.
+- **Canonical Reference API**: FastAPI (`backend/app/main.py`) provides typed REST endpoints with Pydantic v2 validation.
+- **cPanel Static-Hosting Parity Backend**: Pure PHP 8.2+ (`astramix_php/`) mirrors the FastAPI routes and runs native XGBoost JSON tree inference with 100% numerical parity.
+- **Model Inference**: Integrates an XGBoost Regressor selected via 5-fold `GroupKFold` cross-validation on deduplicated 7-ingredient recipe groups.
+- **Constrained Search**: Implements a deterministic seeded bounded candidate search (`seeded_stratified_bounded_search_v1`) with normalized cost and carbon objectives and independent post-search constraint verification.
+- **Sustainability & Cost Modules**: Compute material cost and cradle-to-gate CO₂ footprints per m³, explicitly flagging incomplete estimates when any active ingredient price or emission factor is missing.
 
 ### Frontend Architecture
 - **Web App**: Built with Next.js (version 14.2.35), TypeScript, and React.
@@ -47,11 +48,12 @@ The model is trained on the UCI Concrete Compressive Strength Dataset:
   7. `fine_aggregate` (kg/m³)
   8. `age` (days)
 
-### Performance Evaluation (Baseline vs. Selected)
-AstraMix v0.1 selected XGBoost based on strict cross-validation performance:
-- **RMSE**: 4.62 MPa
-- **MAE**: 3.03 MPa
-- **R²**: 0.917 (representing a major improvement over standard linear regressions).
+### Performance Evaluation (Grouped Unseen Recipes vs. Historical Random Split)
+After removing `25` exact 9-column duplicate rows (while retaining `13` legitimate repeated laboratory measurements) to obtain `1,005` rows across `427` unique 7-ingredient recipes, AstraMix reserves an untouched 20% grouped test set (`205` rows, `86` recipes; `0` recipe overlap with the `800`-row, `341`-recipe training set) and selects models via 5-fold `GroupKFold` CV on the training partition:
+- **XGBoost Selected (`v0.2-grouped`)**: 5-fold GroupKFold CV RMSE `5.59 MPa` · Untouched Grouped Test **RMSE `5.75 MPa`** (`5.7499 MPa`), **MAE `4.04 MPa`** (`4.0369 MPa`), **$R^2 = 0.8957$**
+- **XGBoost Default (`v0.2-grouped`)**: 5-fold GroupKFold CV RMSE `5.91 MPa` · Untouched Grouped Test RMSE `6.23 MPa`, MAE `4.25 MPa`, $R^2 = 0.8774$
+- **Linear Regression Baseline (`StandardScaler` + OLS)**: 5-fold GroupKFold CV RMSE `10.33 MPa` · Untouched Grouped Test RMSE `10.72 MPa`, MAE `8.48 MPa`, $R^2 = 0.6372$
+- **Historical v0.1 Random 80/20 Row Split** (`1,030` rows, where `150/206` test rows shared their 7 ingredient quantities with training rows at different curing ages): Exact stored artifact RMSE `4.6063 MPa`, MAE `2.9964 MPa`, $R^2 = 0.9177$ (historically rounded in v0.1 docs to `4.62 MPa` / `3.03 MPa`).
 
 ---
 

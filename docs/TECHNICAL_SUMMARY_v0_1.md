@@ -7,7 +7,8 @@ A technical guide summarizing the stack, folder structure, deployment commands, 
 ## 1. Technology Stack
 - **Backend**: FastAPI, Uvicorn, Pydantic v2, Pydantic Settings
 - **Machine Learning**: XGBoost, Scikit-Learn, Joblib, Pandas, NumPy
-- **Optimization**: SciPy (SLSQP optimization)
+- **Optimization**: Deterministic seeded bounded candidate search (`astramix.optimization.optimizer`)
+- **cPanel Parity Backend**: PHP 8.2+ (`astramix_php/`) with native XGBoost JSON tree-ensemble inference
 - **Frontend**: Next.js (v14.2.35), React, TypeScript, TailwindCSS
 - **Orchestration / CI**: Docker, Docker Compose, GitHub Actions
 
@@ -90,11 +91,11 @@ docker compose up
   "age": 28,
   "water_cement_ratio": 0.457,
   "water_binder_ratio": 0.356,
-  "model_version": "v0.1",
+  "model_version": "v0.2-grouped",
   "warnings": [],
-  "estimated_error_rmse_mpa": 4.62,
-  "estimated_error_mae_mpa": 3.03,
-  "confidence_note": "Approximate error estimate based on held-out validation metrics; not a certified confidence interval."
+  "estimated_error_rmse_mpa": 5.75,
+  "estimated_error_mae_mpa": 4.04,
+  "confidence_note": "Aggregate validation error from held-out grouped recipe testing provides context only; it is not a calibrated per-recipe confidence interval or probability guarantee, and min/max range checks alone do not prove joint in-distribution validity."
 }
 ```
 

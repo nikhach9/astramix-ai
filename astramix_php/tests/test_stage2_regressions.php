@@ -169,6 +169,23 @@ assertCheck("POST /api/v1/market/search sorting handles missing prices/distances
     }
 });
 
+assertCheck("Production CORS restricts origins to allowlisted domains without wildcard reflection", function () {
+    $_SERVER['HTTP_HOST'] = 'astramix-ai.com';
+    $okApex = \AstraMix\Core\Response::resolveAllowedOrigin('https://astramix-ai.com');
+    $okWww = \AstraMix\Core\Response::resolveAllowedOrigin('https://www.astramix-ai.com');
+    $blockedEvil = \AstraMix\Core\Response::resolveAllowedOrigin('https://evil.example.com');
+    $blockedWildcard = \AstraMix\Core\Response::resolveAllowedOrigin('*');
+    $blockedLocalOnProd = \AstraMix\Core\Response::resolveAllowedOrigin('http://localhost:3000');
+    unset($_SERVER['HTTP_HOST']);
+
+    if ($okApex !== 'https://astramix-ai.com' || $okWww !== 'https://www.astramix-ai.com') {
+        throw new \RuntimeException("Legitimate production origins must be allowlisted");
+    }
+    if ($blockedEvil !== null || $blockedWildcard !== null || $blockedLocalOnProd !== null) {
+        throw new \RuntimeException("Untrusted or localhost origins must be rejected on production host");
+    }
+});
+
 echo "\n========================================================\n";
 echo "SUMMARY: Passed: {$passed} | Failed: {$failed}\n";
 echo "========================================================\n";

@@ -31,14 +31,16 @@ Following removal of unused `framer-motion`, `npm audit --omit=dev` reports 4 pa
 - **PHP Production Backend**:
   - Uses parameterized PDO prepared statements for SQLite market/review queries.
   - Admin endpoints (`/admin/*`) require a configured non-default token (`X-Admin-Token`); default development tokens are rejected with `HTTP 403` (verified by `tests/run_tests.php`).
-  - Production packaging (`create_final_packages.py`) excludes `.env*`, `tests/`, `tools/`, `.git/`, `.venv/`, and Python/cache files from the cPanel release archives.
+  - CORS is restricted via explicit origin allowlist (`https://astramix-ai.com`, `https://www.astramix-ai.com`, plus optional `ASTRAMIX_CORS_ORIGINS`); wildcard `*` and arbitrary `Origin` reflection have been removed from `Response.php`, `Router.php`, and `.htaccess`.
+  - Diagnostic `preflight.php` is fail-closed over HTTP outside loopback (`127.0.0.1`/`::1`) unless a configured non-default `ASTRAMIX_ADMIN_TOKEN` is supplied; CLI execution (`php preflight.php`) remains available for operator diagnostics.
+  - Production packaging (`create_final_packages.py`) excludes `.env*`, `tests/`, `tools/`, `.git/`, `.venv/`, and Python/cache files from the cPanel release archives, and produces a dedicated `ASTRAMIX_PHP_BACKEND_UPGRADE_NO_DB.zip` archive that excludes `astramix_market.db` so live production SQLite records cannot be overwritten on upgrade.
 - **Frontend Code Hygiene**: Static scan confirms zero `dangerouslySetInnerHTML`, `innerHTML`, `eval()`, or committed credentials/API keys. All external links with `target="_blank"` include `rel="noopener noreferrer"`.
 
 ---
 
 ## 4. Production Hardening Recommendations
 
-1. **Admin Token Environment Variable**: Set a strong, randomly generated `ASTRAMIX_ADMIN_TOKEN` on cPanel if admin endpoints are enabled (never leave default or empty values).
-2. **CORS Scoping**: Narrow `Access-Control-Allow-Origin` in `api/.htaccess` from `*` to `https://astramix-ai.com` once staging tests complete.
+1. **Admin Token Environment Variable**: Set a strong, randomly generated `ASTRAMIX_ADMIN_TOKEN` (>= 16 chars) on cPanel if admin endpoints or remote web preflight checks are needed (never leave default or empty values).
+2. **Post-Verification Preflight Cleanup**: After verifying deployment on cPanel, remove `public_html/preflight.php` (even though unauthenticated web access already returns `HTTP 403`).
 3. **Edge Rate Limiting**: Enable Cloudflare or LiteSpeed rate limiting on `POST /api/v1/mix-lab/optimize` to protect CPU budget against automated bursts.
 4. **Scheduled Next.js Major Upgrade**: Plan an isolated upgrade from Next.js 14 to Next.js 16 + React 19 post-release to clear the remaining build-time `npm audit` entries.

@@ -15,6 +15,7 @@ BACKEND_SRC = os.path.join(BASE_DIR, "astramix_php")
 
 FRONTEND_ZIP = os.path.join(BASE_DIR, "ASTRAMIX_FRONTEND_FINAL.zip")
 BACKEND_ZIP = os.path.join(BASE_DIR, "ASTRAMIX_PHP_BACKEND_FINAL.zip")
+BACKEND_UPGRADE_ZIP = os.path.join(BASE_DIR, "ASTRAMIX_PHP_BACKEND_UPGRADE_NO_DB.zip")
 
 API_INDEX_PHP = """<?php
 declare(strict_types=1);
@@ -78,9 +79,9 @@ API_HTACCESS = """# Disable CloudLinux / cPanel Passenger to prevent Python rout
 </IfModule>
 
 <IfModule mod_headers.c>
-    Header always set Access-Control-Allow-Origin "*"
-    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
-    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Admin-Token, X-Requested-With"
+    # CORS is enforced dynamically against an explicit origin allowlist in Response.php
+    Header always merge Vary "Origin"
+    Header always set X-Content-Type-Options "nosniff"
 </IfModule>
 """
 
@@ -139,9 +140,9 @@ ROOT_HTACCESS = """# Disable CloudLinux / cPanel Passenger to prevent Python app
 </IfModule>
 
 <IfModule mod_headers.c>
-    Header always set Access-Control-Allow-Origin "*"
-    Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
-    Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Admin-Token, X-Requested-With"
+    # CORS is enforced dynamically against an explicit origin allowlist in Response.php
+    Header always merge Vary "Origin"
+    Header always set X-Content-Type-Options "nosniff"
 </IfModule>
 
 # Caching for immutable content-hashed Next.js assets
@@ -326,7 +327,7 @@ if __name__ == "__main__":
             exclude_dirs={'__pycache__', '.venv', '.git'}
         )
 
-    print("\n--- 3. Packaging ASTRAMIX_PHP_BACKEND_FINAL.zip ---")
+    print("\n--- 3. Packaging ASTRAMIX_PHP_BACKEND_FINAL.zip (full fresh-install archive) ---")
     create_posix_zip(
         source_dir=BACKEND_SRC,
         output_zip_path=BACKEND_ZIP,
@@ -334,21 +335,34 @@ if __name__ == "__main__":
         exclude_dirs={'__pycache__', '.venv', '.git', '.idea', '.vscode', 'tests', 'tools'}
     )
 
+    print("\n--- 3b. Packaging ASTRAMIX_PHP_BACKEND_UPGRADE_NO_DB.zip (preserves live SQLite DB) ---")
+    create_posix_zip(
+        source_dir=BACKEND_SRC,
+        output_zip_path=BACKEND_UPGRADE_ZIP,
+        exclude_exts={'.log', '.pyc', '.py', '.bak', '.tmp', '.db', '.sqlite', '.sqlite3'},
+        exclude_dirs={'__pycache__', '.venv', '.git', '.idea', '.vscode', 'tests', 'tools'}
+    )
+
     # Also save copies and SHA-256 checksums into cpanel_deployment/
     fe_copy = os.path.join(CPANEL_DIR, "ASTRAMIX_FRONTEND_FINAL.zip")
     be_copy = os.path.join(CPANEL_DIR, "ASTRAMIX_PHP_BACKEND_FINAL.zip")
+    be_upg_copy = os.path.join(CPANEL_DIR, "ASTRAMIX_PHP_BACKEND_UPGRADE_NO_DB.zip")
     shutil.copy2(FRONTEND_ZIP, fe_copy)
     shutil.copy2(BACKEND_ZIP, be_copy)
+    shutil.copy2(BACKEND_UPGRADE_ZIP, be_upg_copy)
 
     fe_sha = sha256_file(FRONTEND_ZIP)
     be_sha = sha256_file(BACKEND_ZIP)
+    be_upg_sha = sha256_file(BACKEND_UPGRADE_ZIP)
     sums_path = os.path.join(CPANEL_DIR, "SHA256SUMS.txt")
     with open(sums_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(f"{fe_sha}  ASTRAMIX_FRONTEND_FINAL.zip\n")
         f.write(f"{be_sha}  ASTRAMIX_PHP_BACKEND_FINAL.zip\n")
+        f.write(f"{be_upg_sha}  ASTRAMIX_PHP_BACKEND_UPGRADE_NO_DB.zip\n")
     print(f"\nSHA-256 Checksums written to {sums_path}:")
     print(f"  {fe_sha}  ASTRAMIX_FRONTEND_FINAL.zip")
     print(f"  {be_sha}  ASTRAMIX_PHP_BACKEND_FINAL.zip")
+    print(f"  {be_upg_sha}  ASTRAMIX_PHP_BACKEND_UPGRADE_NO_DB.zip")
 
     print("\n--- 4. Verifying Archives ---")
     verify_zip(
@@ -391,6 +405,22 @@ if __name__ == "__main__":
             "preflight.php",
         ],
         forbidden_samples=[".py", ".venv", ".env", "tests/", "tools/"]
+    )
+
+    verify_zip(
+        BACKEND_UPGRADE_ZIP,
+        expected_samples=[
+            "src/autoload.php",
+            "src/Core/App.php",
+            "src/Core/Router.php",
+            "src/ML/TreeEnsemble.php",
+            "src/Market/MarketService.php",
+            "data/models/xgboost_model.json",
+            "data/models/model_metadata.json",
+            "data/locations/AM.json",
+            "preflight.php",
+        ],
+        forbidden_samples=[".py", ".venv", ".env", "tests/", "tools/", ".db", ".sqlite"]
     )
 
     test_clean_extraction()

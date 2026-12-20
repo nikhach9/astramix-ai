@@ -32,12 +32,14 @@ class Router
     {
         $method = $request->getMethod();
         if ($method === 'OPTIONS') {
-            return new Response('', 200, [
-                'Access-Control-Allow-Origin' => $_SERVER['HTTP_ORIGIN'] ?? '*',
-                'Access-Control-Allow-Credentials' => 'true',
-                'Access-Control-Allow-Methods' => 'GET, POST, PUT, DELETE, OPTIONS',
-                'Access-Control-Allow-Headers' => 'Content-Type, Authorization, X-Admin-Token, X-Requested-With',
-            ]);
+            $corsHeaders = ['Vary' => 'Origin'];
+            $allowedOrigin = Response::resolveAllowedOrigin();
+            if ($allowedOrigin !== null) {
+                $corsHeaders['Access-Control-Allow-Origin'] = $allowedOrigin;
+                $corsHeaders['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS';
+                $corsHeaders['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Admin-Token, X-Requested-With';
+            }
+            return new Response('', 200, $corsHeaders);
         }
 
         $rawPath = rtrim($request->getPath(), '/');

@@ -15,6 +15,43 @@ declare(strict_types=1);
 $isCli = (php_sapi_name() === 'cli');
 $format = $_GET['format'] ?? ($isCli ? 'text' : 'html');
 
+// Restrict web access to diagnostic server details outside loopback unless an admin token is verified
+if (!$isCli) {
+    $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $isLoopback = in_array($remoteAddr, ['127.0.0.1', '::1'], true);
+
+    if (!$isLoopback) {
+        $expectedToken = getenv('ASTRAMIX_ADMIN_TOKEN');
+        $tokenConfigured = is_string($expectedToken)
+            && $expectedToken !== 'astramix-dev-admin-token'
+            && strlen(trim($expectedToken)) >= 16;
+
+        $providedToken = (string)($_SERVER['HTTP_X_ADMIN_TOKEN'] ?? '');
+        if ($providedToken === '') {
+            $authHeader = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+            if (str_starts_with(strtolower($authHeader), 'bearer ')) {
+                $providedToken = trim(substr($authHeader, 7));
+            }
+        }
+
+        if (!$tokenConfigured || $providedToken === '' || !hash_equals($expectedToken, $providedToken)) {
+            http_response_code(403);
+            header('Cache-Control: no-store');
+            if ($format === 'json') {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'detail' => 'Diagnostic preflight endpoint is restricted. Run via CLI or provide a valid administrator token.',
+                    'error_code' => 'PreflightRestricted',
+                ], JSON_UNESCAPED_SLASHES);
+            } else {
+                header('Content-Type: text/plain; charset=utf-8');
+                echo "403 Forbidden: Diagnostic preflight endpoint is restricted.";
+            }
+            exit;
+        }
+    }
+}
+
 $checks = [];
 $allPassed = true;
 
@@ -65,8 +102,19 @@ $checks['memory_limit'] = [
     'message' => 'Sufficient memory allocated.',
 ];
 
-// 4. Autoloader & Model Loading Test
+// 4. Autoloader & Model Loading Test (resolve both private root and public_html sibling layout)
+$candidateRoots = array_values(array_filter([
+    getenv('ASTRAMIX_PHP_ROOT') ? rtrim((string)getenv('ASTRAMIX_PHP_ROOT'), '/\\') : null,
+    __DIR__,
+    dirname(__DIR__) . '/astramix_php',
+]));
 $baseDir = __DIR__;
+foreach ($candidateRoots as $cand) {
+    if (file_exists($cand . '/src/autoload.php')) {
+        $baseDir = $cand;
+        break;
+    }
+}
 $autoloadPath = $baseDir . '/src/autoload.php';
 $modelPath = $baseDir . '/data/models/xgboost_model.json';
 $dbPath = $baseDir . '/data/market/astramix_market.db';

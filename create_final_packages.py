@@ -109,6 +109,7 @@ ROOT_HTACCESS = """# Disable CloudLinux / cPanel Passenger to prevent Python app
     RewriteRule ^mix-lab/predict/?$ mix-lab/predict.html [NC,L]
     RewriteRule ^mix-lab/optimize/?$ mix-lab/optimize.html [NC,L]
     RewriteRule ^projects/astramix/?$ projects/astramix.html [NC,L]
+    RewriteRule ^research/?$ research.html [NC,L]
     RewriteRule ^predict/?$ predict.html [NC,L]
     RewriteRule ^optimize/?$ optimize.html [NC,L]
     RewriteRule ^mix-lab/?$ mix-lab.html [NC,L]
@@ -222,6 +223,9 @@ def create_posix_zip(source_dir, output_zip_path, exclude_exts=None, exclude_dir
                     continue
                 if file.startswith('.DS_Store') or file.startswith('Thumbs.db'):
                     continue
+                # Always exclude secret/environment files while preserving .htaccess
+                if file == '.env' or file.startswith('.env.'):
+                    continue
 
                 full_path = os.path.join(root, file)
                 rel_path = os.path.relpath(full_path, source_dir)
@@ -320,8 +324,8 @@ if __name__ == "__main__":
     create_posix_zip(
         source_dir=BACKEND_SRC,
         output_zip_path=BACKEND_ZIP,
-        exclude_exts={'.log', '.pyc', '.py'},
-        exclude_dirs={'__pycache__', '.venv', '.git', '.idea', '.vscode'}
+        exclude_exts={'.log', '.pyc', '.py', '.bak', '.tmp'},
+        exclude_dirs={'__pycache__', '.venv', '.git', '.idea', '.vscode', 'tests', 'tools'}
     )
 
     # Also save copies into cpanel_deployment/
@@ -334,15 +338,22 @@ if __name__ == "__main__":
         expected_samples=[
             "index.html",
             "mix-lab.html",
+            "mix-lab/predict.html",
+            "mix-lab/optimize.html",
             "predict.html",
             "optimize.html",
             "materials-market.html",
+            "report.html",
+            "research.html",
+            "projects/astramix.html",
+            "about.html",
+            "compare.html",
             "api/index.php",
             "api/.htaccess",
             ".htaccess",
             "preflight.php",
         ],
-        forbidden_samples=[".py", ".sqlite", ".db", "xgboost_model.json"]
+        forbidden_samples=[".py", ".sqlite", ".db", ".env", "xgboost_model.json"]
     )
 
     verify_zip(
@@ -355,10 +366,11 @@ if __name__ == "__main__":
             "src/Market/MarketService.php",
             "data/market/astramix_market.db",
             "data/models/xgboost_model.json",
+            "data/models/model_metadata.json",
             "data/locations/AM.json",
-            "tests/run_tests.php",
+            "preflight.php",
         ],
-        forbidden_samples=[".py", ".venv"]
+        forbidden_samples=[".py", ".venv", ".env", "tests/", "tools/"]
     )
 
     test_clean_extraction()

@@ -17,7 +17,7 @@ Built at the intersection of **civil engineering material science** and **applie
 
 ## 🛠️ Technology Stack
 - **Canonical Reference Backend API**: FastAPI (Python 3.11), Uvicorn, Pydantic v2
-- **cPanel Static-Hosting Parity Backend**: Pure PHP 8.2+ (`astramix_php/`) with native XGBoost JSON tree-ensemble inference (`100%` numerical parity with Python)
+- **cPanel Static-Hosting Parity Backend**: Pure PHP 8.2+ (`astramix_php/`) with native XGBoost JSON tree-ensemble inference (`max diff ≤ 2.2e-5 MPa` vs. Python across all 13 reference mixes). Note: strength prediction and candidate evaluation match across both runtimes, whereas bounded mix optimization uses each runtime's deterministic PRNG (NumPy PCG64 in Python vs. deterministic PHP PRNG), so Python and PHP enforce identical constraints and normalized objectives but can return different feasible candidates rather than bit-identical optimization vectors.
 - **Machine Learning**: XGBoost, Scikit-Learn, Joblib, Pandas, NumPy
 - **Constrained Search**: Deterministic seeded stratified bounded search + local perturbation (`astramix.optimization.optimizer`)
 - **Frontend App**: Next.js (v14.2.35), React, TypeScript, TailwindCSS

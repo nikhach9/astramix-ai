@@ -92,8 +92,10 @@ class MarketService
 
         $countriesRows = $db->query(
             "SELECT country_code, country_name, display_currency, coverage_status, market_refresh_status, 
-                    price_snapshot_count, live_supplier_quote_count, supplier_or_network_records, 
-                    branch_or_contact_locations, physical_branch_coordinates AS published_coordinate_pairs, 
+                    price_snapshot_count, live_supplier_quote_count, supplier_or_network_records,
+                    supplier_or_network_records AS supplier_count,
+                    branch_or_contact_locations, physical_branch_coordinates AS published_coordinate_pairs,
+                    physical_branch_coordinates AS verified_branch_count,
                     location_suggestion_count 
              FROM countries ORDER BY country_name ASC"
         )->fetchAll();
@@ -115,6 +117,8 @@ class MarketService
             "cameroon_discovery_record_count" => $cameroonDiscoveryRecordCount,
             "cameroon_retail_directory_branch_count" => $cameroonRetailBranchCount,
             "physical_branch_coordinate_count" => $physicalBranchCoordCount,
+            "verified_branch_count" => $physicalBranchCoordCount,
+            "supplier_count" => $totalActiveSupplierCount,
             "price_snapshot_count" => $totalActivePriceCount,
             "refreshed_50_price_observation_count" => $refreshed50PriceCount,
             "preserved_prior_price_snapshot_count" => $totalActivePriceCount - $refreshed50PriceCount,
@@ -269,6 +273,34 @@ class MarketService
         return $earthRadiusKm * $c;
     }
 
+    private static function categoryMatches(string $tab, string $selectedCategory, string $itemCategory): bool
+    {
+        $itemCat = strtolower(trim($itemCategory));
+        if ($itemCat === '' || $itemCat === 'building_materials_unspecified') {
+            return false;
+        }
+        if ($tab === 'ready_mix') {
+            return $itemCat === 'ready_mix';
+        }
+        if ($tab === 'all') {
+            return true;
+        }
+        // tab === 'ingredients'
+        if ($selectedCategory === 'all') {
+            return $itemCat !== 'ready_mix';
+        }
+        if ($selectedCategory === 'aggregates') {
+            return in_array($itemCat, ['aggregates', 'sand', 'fine_aggregate', 'coarse_aggregate'], true);
+        }
+        if ($selectedCategory === 'fine_aggregate') {
+            return in_array($itemCat, ['fine_aggregate', 'sand'], true);
+        }
+        if ($selectedCategory === 'coarse_aggregate') {
+            return in_array($itemCat, ['coarse_aggregate', 'aggregates'], true);
+        }
+        return $itemCat === $selectedCategory;
+    }
+
     public static function searchMarket(
         string $tab = "ingredients",
         ?string $countryCode = "AM",
@@ -297,6 +329,8 @@ class MarketService
         $category = strtolower(trim($category ?: "cement"));
         $priceFilter = strtolower(trim($priceFilter ?: "all"));
         $sortBy = strtolower(trim($sortBy ?: "recommended"));
+        $isPublishedOnly = in_array($priceFilter, ["published_prices_only", "with_published_price"], true);
+        $strengthFilterTrimmed = $strengthClass !== null ? trim($strengthClass) : '';
 
         // Load country metadata
         $countryStmt = $db->prepare("SELECT * FROM countries WHERE country_code = ?");
@@ -304,10 +338,11 @@ class MarketService
         $countryRow = $countryStmt->fetch();
         $currency = $countryRow['display_currency'] ?? 'USD';
 
-        // Query suppliers in country
+        // Query suppliers in country (including confirmed product categories & verification timestamps)
         $sql = "SELECT s.supplier_id, s.display_name AS name, s.country_code, s.record_type AS supplier_type,
-                       s.website_or_directory_url AS website_url, s.phone_e164 AS phone,
-                       s.customer_rating AS rating_average, s.review_count, s.notes, s.data_origin
+                       s.website_or_directory_url AS website_url, s.source_url, s.phone_e164 AS phone,
+                       s.customer_rating AS rating_average, s.review_count, s.notes, s.data_origin,
+                       s.product_categories_json, s.source_checked_at, s.city, s.address_text
                 FROM suppliers s
                 WHERE s.country_code = ? AND s.is_active = 1";
         $stmt = $db->prepare($sql);
@@ -318,7 +353,8 @@ class MarketService
         $branchesStmt = $db->prepare(
             "SELECT b.branch_id, b.supplier_id, COALESCE(b.branch_name, b.display_name) AS name, 
                     b.city, COALESCE(b.address_text, b.address) AS address, b.latitude, b.longitude, 
-                    b.location_role, b.phone_e164 AS contact_phone, b.eligible_for_nearest
+                    b.location_role, b.phone_e164 AS contact_phone, b.eligible_for_nearest,
+                    b.product_categories_json, b.notes AS branch_notes
              FROM branches b
              WHERE b.country_code = ? AND b.is_active = 1"
         );
@@ -347,12 +383,36 @@ class MarketService
         $prices = $pricesStmt->fetchAll();
 
         $pricesBySupplier = [];
+        $availableCategoriesSet = [];
         foreach ($prices as $p) {
+            if (DataQualityValidator::isTestEntity($p['price_id'] ?? '', $p['product_name'] ?? '', $p['data_origin'] ?? '')) {
+                continue;
+            }
             $pricesBySupplier[$p['supplier_id']][] = $p;
+            $catNorm = strtolower(trim((string)($p['category'] ?? '')));
+            if ($catNorm !== '') {
+                $availableCategoriesSet[$catNorm] = true;
+            }
+        }
+        $availableCategoriesInCountry = array_keys($availableCategoriesSet);
+        sort($availableCategoriesInCountry);
+
+        // Determine basket categories when basket_items are provided
+        $basketCategories = [];
+        if ($tab === 'ingredients' && is_array($basketItems) && !empty($basketItems)) {
+            foreach ($basketItems as $bi) {
+                $mk = strtolower(trim((string)($bi['material_key'] ?? '')));
+                if ($mk !== '' && $mk !== 'water') {
+                    $basketCategories[] = $mk;
+                }
+            }
         }
 
-        // Build offer listings
+        // Build offer listings with strict category separation
         $offers = [];
+        $matchedSupplierIds = [];
+        $excludedQuoteOnlyCount = 0;
+
         foreach ($suppliers as $s) {
             $sId = $s['supplier_id'];
 
@@ -364,25 +424,76 @@ class MarketService
             $sBranches = $branchesBySupplier[$sId] ?? [];
             $sPrices = $pricesBySupplier[$sId] ?? [];
 
-            // Filter prices by category if applicable
+            $rawConfirmedCats = [];
+            if (!empty($s['product_categories_json'])) {
+                $decodedCats = json_decode((string)$s['product_categories_json'], true);
+                if (is_array($decodedCats)) {
+                    foreach ($decodedCats as $dc) {
+                        $cStr = strtolower(trim((string)$dc));
+                        if ($cStr !== '' && $cStr !== 'building_materials_unspecified') {
+                            $rawConfirmedCats[] = $cStr;
+                        }
+                    }
+                }
+            }
+
+            // Filter prices strictly by selected tab and category (or basket categories)
             $relevantPrices = [];
             foreach ($sPrices as $p) {
-                // Quarantine test / mock / fixture price snapshots
-                if (DataQualityValidator::isTestEntity($p['price_id'] ?? '', $p['product_name'] ?? '', $p['data_origin'] ?? '')) {
-                    continue;
+                $pCat = strtolower(trim((string)($p['category'] ?? '')));
+                $matchesCat = false;
+                if (!empty($basketCategories)) {
+                    foreach ($basketCategories as $bCat) {
+                        if (self::categoryMatches('ingredients', $bCat, $pCat)) {
+                            $matchesCat = true;
+                            break;
+                        }
+                    }
+                } else {
+                    $matchesCat = self::categoryMatches($tab, $category, $pCat);
                 }
-                if ($tab === "ready_mix" && strtolower($p['category'] ?? '') === "ready_mix") {
-                    $relevantPrices[] = $p;
-                } elseif ($tab === "ingredients" && strtolower($p['category'] ?? '') === $category) {
-                    $relevantPrices[] = $p;
-                } elseif ($tab === "all") {
+
+                if ($matchesCat && $tab === 'ready_mix' && $strengthFilterTrimmed !== '') {
+                    $pNameCheck = (string)($p['product_name'] ?? '');
+                    if (stripos($pNameCheck, $strengthFilterTrimmed) === false) {
+                        $matchesCat = false;
+                    }
+                }
+
+                if ($matchesCat) {
                     $relevantPrices[] = $p;
                 }
             }
 
-            // Check price filter
+            // Determine whether this supplier is genuinely confirmed for the selected category
+            $confirmedCategoryMatch = !empty($relevantPrices);
+            if (!$confirmedCategoryMatch) {
+                foreach ($rawConfirmedCats as $rc) {
+                    if (!empty($basketCategories)) {
+                        foreach ($basketCategories as $bCat) {
+                            if (self::categoryMatches('ingredients', $bCat, $rc)) {
+                                $confirmedCategoryMatch = true;
+                                break 2;
+                            }
+                        }
+                    } elseif (self::categoryMatches($tab, $category, $rc)) {
+                        $confirmedCategoryMatch = true;
+                        break;
+                    }
+                }
+            }
+
+            // Exclude unrelated suppliers so they are never shown as sellers of an unconfirmed material
+            if (!$confirmedCategoryMatch) {
+                continue;
+            }
+
+            $matchedSupplierIds[$sId] = true;
+
+            // Check price filter (accepts both canonical 'published_prices_only' and legacy 'with_published_price')
             $hasPublishedPrice = !empty($relevantPrices);
-            if ($priceFilter === "with_published_price" && !$hasPublishedPrice) {
+            if ($isPublishedOnly && !$hasPublishedPrice) {
+                $excludedQuoteOnlyCount++;
                 continue;
             }
             if ($priceFilter === "quote_or_call_only" && $hasPublishedPrice) {
@@ -419,16 +530,16 @@ class MarketService
             $ratingAvg = isset($s['rating_average']) && (float)$s['rating_average'] > 0 ? (float)$s['rating_average'] : null;
             $ratingCount = (int)($s['review_count'] ?? 0);
 
-            // Compute score for recommended sort
+            // Compute score for recommended sort (unavailable signals contribute 0, never fabricated defaults)
             $score = 50.0;
             if ($hasPublishedPrice) $score += 20.0;
-            if (!empty($sBranches)) $score += 15.0;
-            if ($ratingAvg !== null) $score += $ratingAvg * 3.0;
+            if (!empty($sBranches)) $score += 10.0;
+            if ($ratingAvg !== null && $ratingCount > 0) $score += $ratingAvg * 3.0;
             if ($minDistanceKm !== null) $score += max(0.0, 20.0 - ($minDistanceKm / 10.0));
 
             $quoteCompleteness = $hasPublishedPrice ? 'published_price_snapshot' : 'directory_lead_no_price';
             $pName = $primaryPrice ? $primaryPrice['product_name'] : null;
-            $pCat = $primaryPrice ? $primaryPrice['category'] : $category;
+            $pCat = $primaryPrice ? $primaryPrice['category'] : ($rawConfirmedCats[0] ?? null);
 
             $revSummary = [
                 "review_count" => $ratingCount,
@@ -436,7 +547,9 @@ class MarketService
                 "mean_service_rating" => $ratingAvg,
                 "mean_material_rating" => $ratingAvg,
                 "bayesian_score" => $ratingAvg,
-                "label" => $ratingCount > 0 ? sprintf("%.1f / 5 (%d reviews)", $ratingAvg, $ratingCount) : "No verified reviews yet",
+                "label" => $ratingCount > 0 && $ratingAvg !== null
+                    ? sprintf("%.1f / 5 (%d reviews)", $ratingAvg, $ratingCount)
+                    : "No verified reviews yet",
             ];
 
             // Evaluate order breakdown using pricing engine
@@ -447,6 +560,9 @@ class MarketService
             if ($primaryPrice) {
                 if ($tab === "ready_mix" || strtolower($primaryPrice['category'] ?? '') === "ready_mix") {
                     $rmVol = $volumeM3 > 0 ? (float)$volumeM3 : (float)$quantity;
+                    if ($unit === 'yd3') {
+                        $rmVol = $rmVol * 0.764554857984;
+                    }
                     if ($primaryPrice['amount_numeric'] !== null) {
                         try {
                             $dispatchBreakdown = Units::calculateReadyMixOrder(
@@ -489,6 +605,9 @@ class MarketService
                 }
             }
             $offerNotes = $evaluatedOrder ? $evaluatedOrder['notes'] : ($dispatchBreakdown ? $dispatchBreakdown['notes'] : []);
+            if (!$hasPublishedPrice && !empty($s['notes'])) {
+                $offerNotes[] = (string)$s['notes'];
+            }
             if ($dqValidation && !empty($dqValidation['warning']) && !in_array($dqValidation['warning'], $offerNotes, true)) {
                 array_unshift($offerNotes, $dqValidation['warning']);
             }
@@ -504,8 +623,34 @@ class MarketService
                 ? false
                 : ($evaluatedOrder ? $evaluatedOrder['is_complete_total'] : ($dispatchBreakdown ? $dispatchBreakdown['is_complete_total'] : false));
 
+            $confirmedCategories = array_values(array_unique(array_merge(
+                $rawConfirmedCats,
+                array_map(fn($p) => strtolower(trim((string)($p['category'] ?? ''))), $relevantPrices)
+            )));
+
+            $evidenceUrl = ($primaryPrice && !empty($primaryPrice['source_url']))
+                ? $primaryPrice['source_url']
+                : (!empty($s['website_url']) ? $s['website_url'] : ($s['source_url'] ?? null));
+
+            $observedDate = null;
+            if ($primaryPrice && !empty($primaryPrice['observed_at'])) {
+                $observedDate = substr((string)$primaryPrice['observed_at'], 0, 10);
+            } elseif (!empty($s['source_checked_at'])) {
+                $observedDate = substr((string)$s['source_checked_at'], 0, 10);
+            }
+
+            $freshnessLabel = $hasPublishedPrice
+                ? ($observedDate ? "Snapshot checked {$observedDate}" : "Published price snapshot")
+                : ($observedDate ? "Directory checked {$observedDate}" : "Verified directory contact");
+
+            $isPriceRange = $primaryPrice !== null
+                && $primaryPrice['amount_numeric'] === null
+                && $primaryPrice['range_min'] !== null
+                && $primaryPrice['range_max'] !== null;
+
             $offers[] = [
                 "supplier_id" => $sId,
+                "price_id" => $primaryPrice['price_id'] ?? null,
                 "display_name" => $s['name'],
                 "supplier_name" => $s['name'],
                 "product_name" => $pName,
@@ -514,14 +659,17 @@ class MarketService
                 "country_code" => $s['country_code'],
                 "record_type" => $s['supplier_type'] ?? 'supplier_entity',
                 "commercial_status" => 'active',
-                "discovery_tier" => 'verified_channel',
-                "discovery_tier_label" => 'Verified Channel',
-                "website_url" => $s['website_url'],
-                "source_url" => $s['website_url'],
+                "discovery_tier" => $hasPublishedPrice ? 'published_price_source' : 'verified_channel',
+                "discovery_tier_label" => $hasPublishedPrice ? 'Published Price Source' : 'Verified Supplier Directory',
+                "website_url" => $s['website_url'] ?: ($s['source_url'] ?? null),
+                "source_url" => $evidenceUrl,
                 "phone" => $s['phone'],
                 "phone_e164" => $s['phone'],
+                "city" => $s['city'] ?? null,
+                "address_text" => $s['address_text'] ?? null,
                 "email" => null,
                 "verified_profile" => true,
+                "observed_at" => $observedDate,
                 "rating_average" => $ratingAvg,
                 "rating_count" => $ratingCount,
                 "rating_label" => $revSummary['label'],
@@ -529,7 +677,9 @@ class MarketService
                 "branch_count" => count($sBranches),
                 "nearest_branch" => $nearestBranch,
                 "distance_km" => $minDistanceKm,
-                "distance_label" => $minDistanceKm !== null ? "$minDistanceKm km" : "Distance unknown",
+                "distance_label" => $minDistanceKm !== null
+                    ? "{$minDistanceKm} km"
+                    : (!empty($s['city']) ? "{$s['city']} (distance not computed)" : "Distance unavailable"),
                 "distance_mode" => $minDistanceKm !== null ? "straight_line_haversine" : null,
                 "quote_completeness" => $quoteStatus,
                 "is_complete_total" => $isCompleteTotal,
@@ -537,7 +687,10 @@ class MarketService
                 "data_quality_issues" => $dqValidation['issues'] ?? [],
                 "display_caveat" => $primaryPrice['display_caveat'] ?? null,
                 "has_published_price" => $hasPublishedPrice,
-                "currency" => $currency,
+                "is_price_range" => $isPriceRange,
+                "amount_min" => $isPriceRange ? (string)$primaryPrice['range_min'] : null,
+                "amount_max" => $isPriceRange ? (string)$primaryPrice['range_max'] : null,
+                "currency" => $primaryPrice['currency'] ?? $currency,
                 "source_price" => $evaluatedOrder ? $evaluatedOrder['source_price'] : ($primaryPrice ? (string)($primaryPrice['amount_numeric'] ?? '') : null),
                 "original_amount" => $primaryPrice ? (string)($primaryPrice['amount_numeric'] ?? $primaryPrice['range_min'] ?? '') : null,
                 "original_unit" => $primaryPrice ? $primaryPrice['unit'] : null,
@@ -555,9 +708,9 @@ class MarketService
                 "pricing_warning" => ($dqValidation['warning'] ?? null) ?: ($evaluatedOrder['pricing_warning'] ?? null),
                 "missing_cost_components" => $evaluatedOrder ? $evaluatedOrder['missing_cost_components'] : ($dispatchBreakdown ? $dispatchBreakdown['missing_components'] : ["delivery_fee", "vat_confirmation"]),
                 "unconfirmed_charges" => $evaluatedOrder ? $evaluatedOrder['unconfirmed_charges'] : ($dispatchBreakdown ? $dispatchBreakdown['missing_components'] : ["delivery_fee", "vat_confirmation"]),
-                "product_categories_confirmed" => !empty($relevantPrices) ? array_values(array_unique(array_column($relevantPrices, 'category'))) : [$category],
+                "product_categories_confirmed" => $confirmedCategories,
                 "sources" => [
-                    ["source_id" => "src_primary", "title" => $s['name'], "url" => $s['website_url']]
+                    ["source_id" => "src_primary", "title" => $s['name'], "url" => $evidenceUrl]
                 ],
                 "primary_price" => $primaryPrice ? [
                     "price_id" => $primaryPrice['price_id'],
@@ -585,35 +738,55 @@ class MarketService
                 }, $relevantPrices),
                 "branches" => $sBranches,
                 "recommendation_score" => $score,
-                "freshness" => ["score" => 95, "label" => "Verified 2026 snapshot"],
+                "freshness" => ["score" => $hasPublishedPrice ? 90 : 60, "label" => $freshnessLabel],
                 "notes" => $offerNotes,
                 "line_items" => $lineItems,
                 "dispatch_breakdown" => $dispatchBreakdown,
             ];
         }
 
-        // Sorting
+        // Sorting with explicit missing-value handling (unavailable values always rank after available values)
         if ($sortBy === "lowest_published_price" || $sortBy === "lowest_delivered_total") {
             usort($offers, function ($a, $b) {
-                $pA = $a['reference_subtotal'] !== null ? (float)$a['reference_subtotal'] : ($a['primary_price']['amount_numeric'] ?? INF);
-                $pB = $b['reference_subtotal'] !== null ? (float)$b['reference_subtotal'] : ($b['primary_price']['amount_numeric'] ?? INF);
-                return $pA <=> $pB;
+                $valA = $a['delivered_total'] ?? $a['reference_subtotal'];
+                $valB = $b['delivered_total'] ?? $b['reference_subtotal'];
+                $pA = $valA !== null ? (float)$valA : INF;
+                $pB = $valB !== null ? (float)$valB : INF;
+                if ($pA !== $pB) {
+                    return $pA <=> $pB;
+                }
+                return strcmp((string)$a['display_name'], (string)$b['display_name']);
             });
         } elseif ($sortBy === "nearest" || $sortBy === "nearest_mapped_store") {
             usort($offers, function ($a, $b) {
                 $dA = $a['distance_km'] ?? INF;
                 $dB = $b['distance_km'] ?? INF;
-                return $dA <=> $dB;
+                if ($dA !== $dB) {
+                    return $dA <=> $dB;
+                }
+                return ($b['recommendation_score'] <=> $a['recommendation_score']);
             });
         } elseif ($sortBy === "highest_reviewed") {
             usort($offers, function ($a, $b) {
-                $rA = $a['rating_average'] ?? -1.0;
-                $rB = $b['rating_average'] ?? -1.0;
-                return $rB <=> $rA;
+                $hasA = ($a['rating_count'] ?? 0) > 0 && $a['rating_average'] !== null;
+                $hasB = ($b['rating_count'] ?? 0) > 0 && $b['rating_average'] !== null;
+                if ($hasA !== $hasB) {
+                    return $hasB <=> $hasA;
+                }
+                if ($hasA && $hasB && (float)$a['rating_average'] !== (float)$b['rating_average']) {
+                    return (float)$b['rating_average'] <=> (float)$a['rating_average'];
+                }
+                if (($a['rating_count'] ?? 0) !== ($b['rating_count'] ?? 0)) {
+                    return ($b['rating_count'] ?? 0) <=> ($a['rating_count'] ?? 0);
+                }
+                return ($b['recommendation_score'] <=> $a['recommendation_score']);
             });
         } else {
             usort($offers, function ($a, $b) {
-                return ($b['recommendation_score'] <=> $a['recommendation_score']);
+                if ($b['recommendation_score'] !== $a['recommendation_score']) {
+                    return $b['recommendation_score'] <=> $a['recommendation_score'];
+                }
+                return strcmp((string)$a['display_name'], (string)$b['display_name']);
             });
         }
 
@@ -622,11 +795,21 @@ class MarketService
         $offset = ($page - 1) * $pageSize;
         $paginatedOffers = array_slice($offers, $offset, $pageSize);
 
-        // Build matching branches and mapped store pins
+        // Build matching branches (restricted to category-matched suppliers) and mapped store pins
         $matchingBranches = [];
         $mappedStorePins = [];
         foreach ($branches as $br) {
+            if (!isset($matchedSupplierIds[$br['supplier_id']])) {
+                continue;
+            }
             $isWalkIn = in_array($br['location_role'] ?? '', ['retail_branch', 'distributor_branch', 'sales_outlet'], true);
+            $brLat = $br['latitude'] !== null ? (float)$br['latitude'] : null;
+            $brLon = $br['longitude'] !== null ? (float)$br['longitude'] : null;
+            $brDist = ($latitude !== null && $longitude !== null && $brLat !== null && $brLon !== null)
+                ? round(self::haversineDistance($latitude, $longitude, $brLat, $brLon), 1)
+                : null;
+            $eligible = (bool)($br['eligible_for_nearest'] ?? false);
+
             $card = [
                 "branch_id" => $br['branch_id'],
                 "supplier_id" => $br['supplier_id'],
@@ -635,22 +818,97 @@ class MarketService
                 "branch_name" => $br['name'] ?? '',
                 "city" => $br['city'] ?? '',
                 "address" => $br['address'] ?? '',
-                "latitude" => $br['latitude'] !== null ? (float)$br['latitude'] : null,
-                "longitude" => $br['longitude'] !== null ? (float)$br['longitude'] : null,
+                "latitude" => $brLat,
+                "longitude" => $brLon,
+                "distance_km" => $brDist,
+                "distance_label" => $brDist !== null
+                    ? "{$brDist} km from selected locality"
+                    : ($eligible && $brLat !== null ? "Mapped branch coordinates (select a city to compute distance)" : "City / address level only"),
                 "is_walk_in_retail_outlet" => $isWalkIn,
                 "location_role" => $br['location_role'] ?? 'branch',
                 "phone_e164" => $br['contact_phone'] ?? null,
-                "eligible_for_nearest" => (bool)($br['eligible_for_nearest'] ?? false),
-                "notes" => null,
+                "eligible_for_nearest" => $eligible,
+                "notes" => $br['branch_notes'] ?? null,
             ];
             $matchingBranches[] = $card;
-            if ($card['latitude'] !== null && $card['longitude'] !== null && $card['eligible_for_nearest']) {
+            if ($brLat !== null && $brLon !== null && $eligible) {
                 $mappedStorePins[] = $card;
             }
         }
 
-        $pricedCount = count(array_filter($offers, fn($o) => $o['quote_completeness'] !== 'directory_lead_no_price'));
+        if ($latitude !== null && $longitude !== null) {
+            usort($matchingBranches, function ($a, $b) {
+                return ($a['distance_km'] ?? INF) <=> ($b['distance_km'] ?? INF);
+            });
+            usort($mappedStorePins, function ($a, $b) {
+                return ($a['distance_km'] ?? INF) <=> ($b['distance_km'] ?? INF);
+            });
+        }
+
+        // Load official government / regional benchmark references for country
+        $benchmarks = [];
+        try {
+            $bmStmt = $db->prepare(
+                "SELECT benchmark_id, country_code, product_name, amount, currency, unit, record_type, period, observed_at, notes
+                 FROM benchmark_references
+                 WHERE country_code = ?"
+            );
+            $bmStmt->execute([$cc]);
+            foreach ($bmStmt->fetchAll() as $bm) {
+                $isReadyMixBm = strtolower((string)($bm['unit'] ?? '')) === 'm3';
+                if (($tab === 'ready_mix' && $isReadyMixBm) || ($tab !== 'ready_mix' && !$isReadyMixBm)) {
+                    $benchmarks[] = [
+                        "benchmark_id" => $bm['benchmark_id'],
+                        "country_code" => $bm['country_code'],
+                        "product_name" => $bm['product_name'],
+                        "amount" => (string)$bm['amount'],
+                        "currency" => $bm['currency'],
+                        "unit" => $bm['unit'],
+                        "record_type" => $bm['record_type'],
+                        "badge" => "Official Regional Cost Schedule",
+                        "period" => $bm['period'],
+                        "observed_at" => $bm['observed_at'],
+                        "sources" => [],
+                        "notes" => $bm['notes'] ?? '',
+                    ];
+                }
+            }
+        } catch (\Throwable $e) {
+            $benchmarks = [];
+        }
+
+        $completeCount = count(array_filter($offers, fn($o) => (bool)$o['is_complete_total']));
+        $pricedCount = count(array_filter($offers, fn($o) => $o['quote_completeness'] !== 'directory_lead_no_price' && !(bool)$o['is_complete_total']));
         $directoryCount = count(array_filter($offers, fn($o) => $o['quote_completeness'] === 'directory_lead_no_price'));
+
+        // Compute honest active ranking weights (zero out signals absent from this cohort)
+        $configuredWeights = ["cost" => 0.65, "travel" => 0.20, "reviews" => 0.10, "freshness" => 0.05];
+        $hasComparablePrices = ($completeCount + $pricedCount) > 0;
+        $hasDistances = $latitude !== null && $longitude !== null && count($mappedStorePins) > 0;
+        $hasReviews = count(array_filter($offers, fn($o) => ($o['rating_count'] ?? 0) > 0)) > 0;
+
+        $activeRaw = [
+            "cost" => $hasComparablePrices ? $configuredWeights["cost"] : 0.0,
+            "travel" => $hasDistances ? $configuredWeights["travel"] : 0.0,
+            "reviews" => $hasReviews ? $configuredWeights["reviews"] : 0.0,
+            "freshness" => $configuredWeights["freshness"],
+        ];
+        $weightSum = array_sum($activeRaw);
+        $activeWeights = [];
+        foreach ($activeRaw as $k => $v) {
+            $activeWeights[$k] = $weightSum > 0 ? round($v / $weightSum, 4) : 0.0;
+        }
+
+        $priceFilterExplanation = $isPublishedOnly
+            ? ($excludedQuoteOnlyCount > 0
+                ? "Showing published price snapshots only ({$excludedQuoteOnlyCount} quote-required supplier(s) excluded for this selection)."
+                : "Showing published price snapshots only.")
+            : "Showing all category-matched verified suppliers (published price snapshots and quote-required channels).";
+
+        $locationResolved = $latitude !== null && $longitude !== null;
+        $locationNote = $locationResolved
+            ? ($locationQuery ? "Straight-line distance computed from {$locationQuery}." : "Straight-line distance computed from selected coordinates.")
+            : "Select a city or enable GPS to compute distances to mapped branches.";
 
         return [
             "success" => true,
@@ -658,33 +916,34 @@ class MarketService
             "tab" => $tab,
             "category" => $category,
             "effective_category" => $category,
-            "available_categories_in_country" => ["cement", "ready_mix", "aggregates", "sand", "mortar"],
+            "available_categories_in_country" => $availableCategoriesInCountry,
             "currency" => $currency,
             "sort_by" => $sortBy,
             "price_filter" => $priceFilter,
-            "price_filter_explanation" => "Showing all verified sellers and directory leads in country.",
-            "excluded_quote_only_count" => 0,
+            "price_filter_explanation" => $priceFilterExplanation,
+            "excluded_quote_only_count" => $excludedQuoteOnlyCount,
             "total_count" => $totalCount,
             "location" => [
                 "query" => $locationQuery,
                 "locality_id" => $localityId,
-                "resolved" => false,
-                "city" => null,
+                "resolved" => $locationResolved,
+                "city" => $locationResolved ? $locationQuery : null,
                 "latitude" => $latitude,
                 "longitude" => $longitude,
                 "provider" => "GeoNames",
-                "note" => "Search locality origin",
+                "note" => $locationNote,
                 "attribution" => Locations::GEONAMES_ATTRIBUTION,
             ],
             "sorting_metadata" => [
                 "sort_mode" => $sortBy,
-                "complete_offer_count" => 0,
+                "complete_offer_count" => $completeCount,
                 "reference_snapshot_count" => $pricedCount,
                 "directory_lead_count" => $directoryCount,
-                "single_offer_mode" => false,
-                "explanation" => "Transparent multi-criteria recommendation ranking.",
-                "configured_weights" => ["cost" => 0.65, "travel" => 0.20, "reviews" => 0.10, "freshness" => 0.05],
-                "active_weights" => ["cost" => 0.65, "travel" => 0.20, "reviews" => 0.10, "freshness" => 0.05],
+                "excluded_quote_only_count" => $excludedQuoteOnlyCount,
+                "single_offer_mode" => $totalCount === 1,
+                "explanation" => "Ranking prioritizes verified published prices, mapped branch proximity when a locality is selected, and verified reviews when available. Missing prices, distances, or reviews are never fabricated.",
+                "configured_weights" => $configuredWeights,
+                "active_weights" => $activeWeights,
             ],
             "progressive_sections" => [
                 "local_branches" => $matchingBranches,
@@ -696,7 +955,7 @@ class MarketService
                 "verified_store_pin_count" => count($mappedStorePins),
                 "verified_store_pins" => $mappedStorePins,
                 "unmapped_branch_count" => max(0, count($matchingBranches) - count($mappedStorePins)),
-                "policy_note" => "Only verified physical store coordinates are displayed as map pins.",
+                "policy_note" => "Only branches with verified physical coordinates are listed as mapped locations.",
             ],
             "pagination" => [
                 "page" => $page,
@@ -711,7 +970,7 @@ class MarketService
             "offers" => $paginatedOffers,
             "suppliers" => $paginatedOffers,
             "paginated_offers" => $paginatedOffers,
-            "benchmark_references" => [],
+            "benchmark_references" => $benchmarks,
             "filters" => [
                 "price_filter" => $priceFilter,
                 "sort_by" => $sortBy,

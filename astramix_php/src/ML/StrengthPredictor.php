@@ -74,6 +74,7 @@ class StrengthPredictor
         );
 
         $trustInfo = Trust::buildPredictionWarnings($mix);
+        $activeMetrics = Trust::getActiveValidationMetrics();
 
         return [
             "predicted_strength_mpa" => round($predictedMpa, 2),
@@ -85,7 +86,7 @@ class StrengthPredictor
             "estimated_error_rmse_mpa" => $trustInfo["estimated_error_rmse_mpa"],
             "estimated_error_mae_mpa" => $trustInfo["estimated_error_mae_mpa"],
             "confidence_note" => $trustInfo["confidence_note"],
-            "model_version" => "v0.1",
+            "model_version" => $activeMetrics["model_version"] ?? "v0.2-grouped",
             "features_used" => InputSchema::CANONICAL_FEATURE_ORDER,
             "raw_prediction" => $rawPred,
             "normalized_mix" => $mix,

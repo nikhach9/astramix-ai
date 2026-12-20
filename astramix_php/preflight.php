@@ -103,8 +103,8 @@ if ($autoloaderFound && $modelFound) {
         $testMpa = $ensemble->predict($testVec);
         $testElapsedMs = round((microtime(true) - $t0) * 1000, 2);
         
-        // Expected ~55.99 MPa
-        if (abs($testMpa - 55.985) < 0.05) {
+        // Active v0.2-grouped model predicts ~48.8657 MPa for standard C25/30 reference mix
+        if (abs($testMpa - 48.8657) < 0.05) {
             $modelTestPassed = true;
         }
     } catch (\Throwable $e) {
@@ -115,9 +115,9 @@ if ($autoloaderFound && $modelFound) {
 $checks['ml_inference'] = [
     'name' => 'Native XGBoost Inference Benchmark',
     'status' => $modelTestPassed ? 'PASS' : 'FAIL',
-    'required' => 'Standard C25/30 mix predicts ~55.99 MPa',
-    'detected' => $modelTestPassed ? sprintf("%.2f MPa (in %s ms)", $testMpa, $testElapsedMs) : 'Failed',
-    'message' => $modelTestPassed ? 'Pure PHP XGBoost inference operating at peak performance.' : 'Failed running test prediction.',
+    'required' => 'Standard C25/30 reference mix predicts ~48.87 MPa (v0.2-grouped)',
+    'detected' => $modelTestPassed ? sprintf("%.2f MPa (in %s ms)", $testMpa, $testElapsedMs) : sprintf("Failed (got %.2f MPa)", $testMpa),
+    'message' => $modelTestPassed ? 'Pure PHP XGBoost inference matches Python v0.2-grouped reference.' : 'Failed running test prediction.',
 ];
 if (!$modelTestPassed && $autoloaderFound) $allPassed = false;
 

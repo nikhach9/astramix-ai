@@ -119,7 +119,7 @@ class MixLabService
                 "calculated_at" => gmdate("Y-m-d\TH:i:s\Z"),
                 "schema_version" => InputSchema::SCHEMA_VERSION,
                 "model_id" => "xgboost_baseline_uci_1030",
-                "model_version" => "v0.1",
+                "model_version" => $predResult["model_version"] ?? (Trust::getActiveValidationMetrics()["model_version"] ?? "v0.2-grouped"),
                 "curing_age_days" => (int)$normMix["age"],
                 "water_cement_ratio" => $wc,
                 "water_binder_ratio" => $wb,
@@ -293,7 +293,7 @@ class MixLabService
                     InputSchema::computeWaterBinderRatio($mix["water"], $mix["cement"], $mix["blast_furnace_slag"], $mix["fly_ash"]),
                     4
                 ),
-                "model_version" => "v0.1",
+                "model_version" => $predResult["model_version"] ?? (Trust::getActiveValidationMetrics()["model_version"] ?? "v0.2-grouped"),
                 "estimated_error_rmse_mpa" => $rmseMpa,
                 "estimated_error_mae_mpa" => $maeMpa,
                 "confidence_note" => Trust::CONFIDENCE_DISCLAIMER,

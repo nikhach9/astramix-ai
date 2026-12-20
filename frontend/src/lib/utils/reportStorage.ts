@@ -1,7 +1,19 @@
 import { ConcreteMixInput } from "@/types/mix";
 import { OptimizedMixResult } from "@/types/predictions";
 
-const STORAGE_KEY = "astramix:report";
+export const REPORT_STORAGE_KEY = "astramix:report";
+export const REPORT_UPDATED_EVENT = "astramix:report-updated";
+
+export interface ReportLineItem {
+  material: string;
+  label: string;
+  quantity_kg_per_m3: number;
+  unit_price_per_kg?: number | null;
+  cost_per_m3?: number | null;
+  factor_kg_co2e_per_kg?: number | null;
+  co2_kg_per_m3?: number | null;
+  status: string;
+}
 
 export interface ReportProvenance {
   evaluated_at?: string;
@@ -49,36 +61,47 @@ export interface SavedReportPayload {
     warnings?: string[];
     estimatedErrorRMSEMPa?: number;
     estimatedErrorMAEMPa?: number;
+    comparisonSummary?: string;
   };
   co2?: {
     totalCo2KgPerM3: number;
     breakdownKgPerM3?: Record<string, number>;
+    lineItems?: ReportLineItem[];
     isComplete?: boolean;
+    comparisonSummary?: string;
   };
   cost?: {
     currency: string;
     totalCostPerM3: number;
     breakdownPerM3?: Record<string, number>;
+    lineItems?: ReportLineItem[];
     isComplete?: boolean;
+    comparisonSummary?: string;
   };
   optimized?: OptimizedMixResult;
+}
+
+export function readStoredReport(): Record<string, any> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.sessionStorage.getItem(REPORT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    try {
+      window.sessionStorage.removeItem(REPORT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    return {};
+  }
 }
 
 export function saveLastReport(payload: SavedReportPayload): void {
   if (typeof window === "undefined") return;
   try {
-    let existing: Record<string, any> = {};
-    const rawExisting = window.sessionStorage.getItem(STORAGE_KEY);
-    if (rawExisting) {
-      try {
-        const parsed = JSON.parse(rawExisting);
-        if (parsed && typeof parsed === "object") {
-          existing = parsed;
-        }
-      } catch {
-        existing = {};
-      }
-    }
+    const existing = readStoredReport();
 
     const reportData: Record<string, any> = {
       ...existing,
@@ -92,6 +115,7 @@ export function saveLastReport(payload: SavedReportPayload): void {
             warnings: payload.strength.warnings ?? [],
             estimatedErrorRMSEMPa: payload.strength.estimatedErrorRMSEMPa,
             estimatedErrorMAEMPa: payload.strength.estimatedErrorMAEMPa,
+            comparisonSummary: payload.strength.comparisonSummary,
           }
         : existing.strength,
       co2: payload.co2
@@ -99,7 +123,9 @@ export function saveLastReport(payload: SavedReportPayload): void {
             mix: payload.mix,
             totalCO2KgPerM3: payload.co2.totalCo2KgPerM3,
             breakdown: payload.co2.breakdownKgPerM3 ?? {},
+            lineItems: payload.co2.lineItems ?? [],
             isComplete: payload.co2.isComplete ?? true,
+            comparisonSummary: payload.co2.comparisonSummary,
           }
         : existing.co2,
       cost: payload.cost
@@ -108,12 +134,17 @@ export function saveLastReport(payload: SavedReportPayload): void {
             totalCostPerM3: payload.cost.totalCostPerM3,
             currency: payload.cost.currency,
             breakdown: payload.cost.breakdownPerM3 ?? {},
+            lineItems: payload.cost.lineItems ?? [],
             isComplete: payload.cost.isComplete ?? true,
+            comparisonSummary: payload.cost.comparisonSummary,
           }
         : existing.cost,
       optimized: payload.optimized ?? existing.optimized,
     };
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(reportData));
+
+    window.sessionStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(reportData));
+    // Notify ReportProvider immediately so client-side navigation to /report never sees stale state.
+    window.dispatchEvent(new CustomEvent(REPORT_UPDATED_EVENT, { detail: reportData }));
   } catch {
     // ignore storage errors
   }

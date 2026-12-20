@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  ShoppingBag,
   Truck,
   MapPin,
   Navigation,
@@ -20,10 +19,8 @@ import {
   MessageSquarePlus,
   Copy,
   Check,
-  Sparkles,
   ArrowLeft,
   ShieldAlert,
-  Search,
   X,
   ChevronLeft,
   ChevronRight,
@@ -43,7 +40,9 @@ interface CountryRow {
   market_Display_mode?: string | null;
   refreshed_50_pack?: number;
   supplier_count?: number;
+  supplier_or_network_records?: number;
   verified_branch_count?: number;
+  published_coordinate_pairs?: number;
   price_snapshot_count: number;
   benchmark_reference_count: number;
   live_inventory_connected: number;
@@ -57,8 +56,10 @@ interface MarketOverviewResponse {
     country_count: number;
     refreshed_50_country_count?: number;
     countries_with_price_snapshots: number;
-    supplier_count: number;
-    verified_branch_count: number;
+    supplier_count?: number;
+    total_active_supplier_count?: number;
+    verified_branch_count?: number;
+    physical_branch_coordinate_count?: number;
     mapped_branch_seed_count?: number;
     price_snapshot_count: number;
     live_confirmed_quote_count: number;
@@ -67,6 +68,7 @@ interface MarketOverviewResponse {
     source_count: number;
     global_50_supplier_count?: number;
     global_50_branch_count?: number;
+    locality_suggestion_total?: number;
     geonames_Memory_cities_count?: number;
   };
   countries: CountryRow[];
@@ -174,6 +176,11 @@ interface MarketOffer {
   price_min?: string | null;
   price_max?: string | null;
   product_categories_confirmed: string[];
+  phone?: string | null;
+  phone_e164?: string | null;
+  city?: string | null;
+  address_text?: string | null;
+  observed_at?: string | null;
   source_url?: string | null;
   sources: Array<{
     source_id: string;
@@ -512,14 +519,17 @@ export function MaterialsMarketWorkspace() {
     "all" | "published_prices_only"
   >("all");
   const [page, setPage] = useState<number>(1);
-  const pageSize = 25;
+  const pageSize = 20;
+  const [visibleBranchCount, setVisibleBranchCount] = useState<number>(6);
+  const [visiblePinCount, setVisiblePinCount] = useState<number>(6);
 
-  // Search results state
+  // Search results state (loadingSearch starts true so empty state never flashes before first fetch)
   const [searchResult, setSearchResult] = useState<MarketSearchResponse | null>(
     null
   );
-  const [loadingSearch, setLoadingSearch] = useState<boolean>(false);
+  const [loadingSearch, setLoadingSearch] = useState<boolean>(true);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
 
   // Mix Lab transferred basket state
   const [transferredPayload, setTransferredPayload] = useState<{
@@ -626,6 +636,26 @@ export function MaterialsMarketWorkspace() {
     }, 160);
     return () => clearTimeout(timer);
   }, [countryCode, locationQuery, fetchLocationSuggestions]);
+
+  // Close open modals on Escape key
+  useEffect(() => {
+    if (!quoteModalTarget && !reviewModalSupplier) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setQuoteModalTarget(null);
+        setCopiedQuote(false);
+        setReviewModalSupplier(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [quoteModalTarget, reviewModalSupplier]);
+
+  // Reset progressive branch/pin disclosure whenever search filters change
+  useEffect(() => {
+    setVisibleBranchCount(6);
+    setVisiblePinCount(6);
+  }, [countryCode, productCategory, activeTab]);
 
   // Handle country change: clear any incompatible locality or stale coordinates
   const handleCountryChange = (newCountry: string) => {
@@ -744,8 +774,14 @@ export function MaterialsMarketWorkspace() {
     }
   }, [transferredPayload, fetchMixBasket]);
 
-  // 4. Execute Market Search
+  // 4. Execute Market Search (with AbortController to prevent stale responses overwriting newer filters)
   const runMarketSearch = useCallback(async () => {
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     setLoadingSearch(true);
     setSearchError(null);
     try {
@@ -793,13 +829,20 @@ export function MaterialsMarketWorkspace() {
       };
       const res = await apiPost<MarketSearchResponse>(
         "/market/search",
-        payload
+        payload,
+        { signal: controller.signal }
       );
-      setSearchResult(res);
+      if (!controller.signal.aborted) {
+        setSearchResult(res);
+      }
     } catch (err: any) {
-      setSearchError(err?.message || "Failed to search Materials Market.");
+      if (err?.name !== "AbortError" && !controller.signal.aborted) {
+        setSearchError(err?.message || "Failed to search Materials Market.");
+      }
     } finally {
-      setLoadingSearch(false);
+      if (!controller.signal.aborted) {
+        setLoadingSearch(false);
+      }
     }
   }, [
     activeTab,
@@ -936,35 +979,46 @@ export function MaterialsMarketWorkspace() {
       {/* Top Header */}
       <section className="border-b border-[#D8DFDF] bg-white py-8">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full bg-[#E3F2EF] px-3.5 py-1 text-xs font-bold text-[#176B65] border border-[#176B65]/25 mb-3">
-                <ShoppingBag className="h-3.5 w-3.5" />
-                <span>
-                  Section 2 · Concrete Ingredients, Construction Products &amp;
-                  Ready-Mix Market
-                </span>
-              </div>
-              <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#172D44]">
+              <p className="font-mono text-xs uppercase tracking-wider text-[#176B65] mb-1.5">
+                Procurement Directory
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#172D44]">
                 Materials Market
               </h1>
               <p className="mt-2 text-sm text-[#536574] max-w-2xl leading-relaxed">
-                Compare concrete ingredients, dry mixes, aggregates, and
-                ready-mixed concrete across{" "}
-                <strong className="text-[#172D44]">
-                  {overview?.coverage.country_count ?? 100} countries
-                </strong>{" "}
-                ({overview?.coverage.refreshed_50_country_count ?? 50} countries
-                in the verified 2026 refresh pack,{" "}
-                {overview?.coverage.countries_with_price_snapshots ?? 48} with
-                published price snapshots,{" "}
-                {overview?.coverage.global_50_supplier_count ?? 542} verified supplier &amp; dealer networks
-                with {overview?.coverage.global_50_branch_count ?? 3451} branch &amp; plant locations outside Cameroon,{" "}
-                {overview?.coverage.verified_branch_count ?? 2176} physical walk-in pins, and{" "}
-                {(
-                  overview?.coverage.geonames_Memory_cities_count ?? 62964
-                ).toLocaleString("en-US")}{" "}
-                searchable cities).
+                Compare cement, aggregates, dry mixes, and ready-mixed concrete across verified
+                suppliers, published price snapshots, and quote-required channels.
+                {overview ? (
+                  <>
+                    {" "}
+                    Indexed coverage:{" "}
+                    <strong className="font-semibold text-[#172D44]">
+                      {overview.coverage.country_count} countries
+                    </strong>
+                    , {overview.coverage.countries_with_price_snapshots} markets with published
+                    price snapshots,{" "}
+                    {(
+                      overview.coverage.total_active_supplier_count ??
+                      overview.coverage.supplier_count ??
+                      0
+                    ).toLocaleString("en-US")}{" "}
+                    active supplier records,{" "}
+                    {(
+                      overview.coverage.physical_branch_coordinate_count ??
+                      overview.coverage.verified_branch_count ??
+                      0
+                    ).toLocaleString("en-US")}{" "}
+                    mapped branch locations, and{" "}
+                    {(
+                      overview.coverage.locality_suggestion_total ??
+                      overview.coverage.geonames_Memory_cities_count ??
+                      62964
+                    ).toLocaleString("en-US")}{" "}
+                    GeoNames localities.
+                  </>
+                ) : null}
               </p>
             </div>
 
@@ -972,7 +1026,7 @@ export function MaterialsMarketWorkspace() {
             <div
               role="tablist"
               aria-label="Materials Market Search Mode"
-              className="inline-flex rounded-xl bg-[#F0ECE2] p-1.5 border border-[#D8DFDF] self-start"
+              className="inline-flex rounded-md bg-[#EFECE4] p-1 border border-[#D8DFDF] self-start"
             >
               <button
                 type="button"
@@ -982,14 +1036,14 @@ export function MaterialsMarketWorkspace() {
                   setActiveTab("ingredients");
                   setPage(1);
                 }}
-                className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                className={`flex items-center gap-2 rounded px-3.5 py-2 text-xs font-semibold transition-colors ${
                   activeTab === "ingredients"
-                    ? "bg-[#176B65] text-white shadow-xs"
+                    ? "bg-[#176B65] text-white"
                     : "text-[#536574] hover:text-[#172D44]"
                 }`}
               >
-                <Package className="h-4 w-4" />
-                <span>Concrete Ingredients &amp; Products</span>
+                <Package className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Concrete Ingredients</span>
               </button>
               <button
                 type="button"
@@ -999,13 +1053,13 @@ export function MaterialsMarketWorkspace() {
                   setActiveTab("ready_mix");
                   setPage(1);
                 }}
-                className={`flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs sm:text-sm font-bold transition-all ${
+                className={`flex items-center gap-2 rounded px-3.5 py-2 text-xs font-semibold transition-colors ${
                   activeTab === "ready_mix"
-                    ? "bg-[#A65429] text-white shadow-xs"
+                    ? "bg-[#A65429] text-white"
                     : "text-[#536574] hover:text-[#172D44]"
                 }`}
               >
-                <Truck className="h-4 w-4" />
+                <Truck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Ready-Mixed Concrete</span>
               </button>
             </div>
@@ -1016,14 +1070,13 @@ export function MaterialsMarketWorkspace() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 space-y-8">
         {/* MIX LAB TRANSFERRED BASKET PANEL */}
         {transferredPayload && (
-          <div className="rounded-2xl border-2 border-[#176B65]/40 bg-[#E3F2EF]/50 p-6 shadow-xs">
+          <div className="rounded-lg border border-[#176B65]/40 bg-[#E8F3F1]/60 p-5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#176B65]/20">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#176B65]">
-                  <Sparkles className="h-4 w-4" />
-                  <span>Mix Lab Order Basket</span>
-                </div>
-                <h2 className="text-lg font-black text-[#172D44] mt-0.5">
+                <p className="font-mono text-xs uppercase tracking-wider text-[#176B65]">
+                  Mix Lab Order Basket
+                </p>
+                <h2 className="text-lg font-bold text-[#172D44] mt-0.5">
                   Ingredient Requirements for{" "}
                   <span className="font-mono text-[#176B65]">
                     {transferredPayload.project_volume_m3} m³
@@ -1036,10 +1089,8 @@ export function MaterialsMarketWorkspace() {
                     : ""}
                 </h2>
                 <p className="text-xs text-[#536574] mt-0.5">
-                  Each active ingredient is scaled by{" "}
-                  <code>recipe_kg_per_m3 × project_volume_m3</code> with
-                  whole-bag rounding (`required_kg`, `purchased_kg`,
-                  `surplus_kg`).
+                  Each active constituent is multiplied by batch volume with whole-bag rounding to
+                  show required mass, purchased mass, and bag surplus.
                 </p>
               </div>
 
@@ -1210,23 +1261,24 @@ export function MaterialsMarketWorkspace() {
                 onChange={(e) => handleCountryChange(e.target.value)}
                 className="w-full rounded-xl border border-[#D8DFDF] bg-[#F7F5EF] px-3 py-2.5 text-xs font-semibold text-[#172D44] focus:border-[#176B65] focus:outline-none"
               >
-                {overview?.countries.map((c) => (
-                  <option key={c.country_code} value={c.country_code}>
-                    {c.country_name} ({c.country_code}) —{" "}
-                    {c.price_snapshot_count > 0
-                      ? `${c.price_snapshot_count} published price(s) (${c.display_currency})`
-                      : `${c.supplier_count ?? 1} verified supplier(s) (${
-                          c.display_currency
-                        }, quote required)`}
-                  </option>
-                )) ?? (
+                {overview?.countries.map((c) => {
+                  const supCount = c.supplier_or_network_records ?? c.supplier_count ?? 0;
+                  return (
+                    <option key={c.country_code} value={c.country_code}>
+                      {c.country_name} ({c.country_code}) —{" "}
+                      {c.price_snapshot_count > 0
+                        ? `${c.price_snapshot_count} published price(s) (${c.display_currency})`
+                        : `${supCount} supplier record(s) (${c.display_currency}, quote required)`}
+                    </option>
+                  );
+                }) ?? (
                   <>
                     <option value="AM">Armenia (AM)</option>
                     <option value="US">United States (US)</option>
                     <option value="CA">Canada (CA)</option>
-                    <option value="CM">Cameroon (CM)</option>
-                    <option value="NG">Nigeria (NG)</option>
-                    <option value="KE">Kenya (KE)</option>
+                    <option value="IT">Italy (IT)</option>
+                    <option value="DE">Germany (DE)</option>
+                    <option value="GB">United Kingdom (GB)</option>
                     <option value="GE">Georgia (GE)</option>
                   </>
                 )}
@@ -1238,7 +1290,10 @@ export function MaterialsMarketWorkspace() {
                     {selectedCountryMeta.display_currency}
                   </strong>{" "}
                   · {selectedCountryMeta.price_snapshot_count} price snapshots ·{" "}
-                  {selectedCountryMeta.supplier_count ?? 1} suppliers
+                  {selectedCountryMeta.supplier_or_network_records ??
+                    selectedCountryMeta.supplier_count ??
+                    0}{" "}
+                  suppliers
                 </p>
               )}
             </div>
@@ -1844,7 +1899,16 @@ export function MaterialsMarketWorkspace() {
             )}
           </div>
 
-          {pricedOffers.length === 0 ? (
+          {loadingSearch && !searchResult ? (
+            <div className="rounded-xl border border-[#D8DFDF] bg-white p-8 text-center space-y-2">
+              <p className="text-sm font-semibold text-[#172D44]">
+                Loading market records for {selectedCountryMeta?.country_name || countryCode}...
+              </p>
+              <p className="text-xs text-[#536574]">
+                Fetching published price snapshots, supplier directory entries, and branch coordinates.
+              </p>
+            </div>
+          ) : !loadingSearch && searchResult && pricedOffers.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#D8DFDF] bg-white p-8 text-center space-y-2">
               <ShieldAlert className="h-8 w-8 text-[#A26012] mx-auto" />
               <h3 className="text-sm font-bold text-[#172D44]">
@@ -1976,12 +2040,18 @@ export function MaterialsMarketWorkspace() {
                           </p>
                         )}
 
-                        {/* Distance & Customer Reviews Row */}
+                        {/* Distance, Contact & Customer Reviews Row */}
                         <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
                           <div className="inline-flex items-center gap-1.5 text-[#536574]">
                             <MapPin className="h-3.5 w-3.5 text-[#176B65] shrink-0" />
                             <span>{offer.distance_label}</span>
                           </div>
+
+                          {(offer.phone_e164 || offer.phone) && (
+                            <span className="font-mono text-[#172D44]">
+                              Tel: {offer.phone_e164 || offer.phone}
+                            </span>
+                          )}
 
                           <button
                             type="button"
@@ -2346,7 +2416,7 @@ export function MaterialsMarketWorkspace() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {localBranches.map((br) => {
+              {localBranches.slice(0, visibleBranchCount).map((br) => {
                 const isMapped = Boolean(
                   br.eligible_for_nearest ?? br.has_exact_coordinates
                 );
@@ -2453,6 +2523,35 @@ export function MaterialsMarketWorkspace() {
                 );
               })}
             </div>
+
+            {localBranches.length > 6 && (
+              <div className="flex items-center justify-between pt-1 text-xs">
+                <span className="text-[#536574]">
+                  Showing {Math.min(visibleBranchCount, localBranches.length)} of{" "}
+                  {localBranches.length} verified branch locations
+                </span>
+                <div className="flex items-center gap-2">
+                  {visibleBranchCount < localBranches.length && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleBranchCount((n) => n + 12)}
+                      className="rounded-md border border-[#D8DFDF] bg-[#FFFFFF] hover:bg-[#EFECE4] px-3 py-1.5 font-semibold text-[#172D44]"
+                    >
+                      Show more branches ({localBranches.length - visibleBranchCount} remaining)
+                    </button>
+                  )}
+                  {visibleBranchCount > 6 && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleBranchCount(6)}
+                      className="rounded-md border border-[#D8DFDF] bg-[#F7F5EF] hover:bg-[#EFECE4] px-3 py-1.5 font-medium text-[#536574]"
+                    >
+                      Show fewer
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -2479,42 +2578,81 @@ export function MaterialsMarketWorkspace() {
                 searchResult.map_summary.honesty_note}
             </p>
             {(searchResult.map_summary.verified_store_pins ?? []).length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                {(searchResult.map_summary.verified_store_pins ?? []).map(
-                  (pin, i) => (
-                    <div
-                      key={pin.branch_id || i}
-                      className="rounded-xl border border-[#176B65]/30 bg-[#E3F2EF]/40 p-3.5 text-xs flex items-center justify-between gap-3"
-                    >
-                      <div>
-                        <div className="font-bold text-[#172D44]">
-                          {pin.display_name || pin.branch_name}
-                        </div>
-                        <div className="text-[#536574]">
-                          {pin.address_text || pin.address}, {pin.city} (
-                          {pin.country_code})
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {(searchResult.map_summary.verified_store_pins ?? [])
+                    .slice(0, visiblePinCount)
+                    .map((pin, i) => (
+                      <div
+                        key={pin.branch_id || i}
+                        className="rounded-md border border-[#176B65]/25 bg-[#F7F5EF] p-3.5 text-xs flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="font-semibold text-[#172D44]">
+                            {pin.display_name || pin.branch_name}
+                          </div>
+                          <div className="text-[#536574]">
+                            {[pin.address_text || pin.address, pin.city]
+                              .filter(Boolean)
+                              .join(", ")}{" "}
+                            ({pin.country_code})
+                          </div>
+                          {pin.latitude !== null && pin.longitude !== null && (
+                            <div className="font-mono text-[11px] text-[#176B65] mt-0.5">
+                              Coordinates: {Math.abs(pin.latitude).toFixed(4)}°{" "}
+                              {pin.latitude >= 0 ? "N" : "S"},{" "}
+                              {Math.abs(pin.longitude).toFixed(4)}°{" "}
+                              {pin.longitude >= 0 ? "E" : "W"}
+                            </div>
+                          )}
                         </div>
                         {pin.latitude !== null && pin.longitude !== null && (
-                          <div className="font-mono text-[11px] text-[#176B65] mt-0.5">
-                            GeoJSON Point: {pin.latitude.toFixed(4)}° N,{" "}
-                            {pin.longitude.toFixed(4)}° E
-                          </div>
+                          <a
+                            href={`https://www.openstreetmap.org/?mlat=${pin.latitude}&mlon=${pin.longitude}#map=15/${pin.latitude}/${pin.longitude}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded-md bg-[#176B65] text-white px-3 py-1.5 font-semibold shrink-0 hover:bg-[#10564F]"
+                          >
+                            Open Map
+                          </a>
                         )}
                       </div>
-                      {pin.latitude !== null && pin.longitude !== null && (
-                        <a
-                          href={`https://www.openstreetmap.org/?mlat=${pin.latitude}&mlon=${pin.longitude}#map=15/${pin.latitude}/${pin.longitude}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="rounded-lg bg-[#176B65] text-white px-3 py-1.5 font-bold shrink-0 hover:bg-[#125651]"
+                    ))}
+                </div>
+                {(searchResult.map_summary.verified_store_pins ?? []).length > 6 && (
+                  <div className="flex items-center justify-between pt-2 text-xs">
+                    <span className="text-[#536574]">
+                      Showing{" "}
+                      {Math.min(
+                        visiblePinCount,
+                        (searchResult.map_summary.verified_store_pins ?? []).length
+                      )}{" "}
+                      of {(searchResult.map_summary.verified_store_pins ?? []).length} mapped pins
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {visiblePinCount <
+                        (searchResult.map_summary.verified_store_pins ?? []).length && (
+                        <button
+                          type="button"
+                          onClick={() => setVisiblePinCount((n) => n + 12)}
+                          className="rounded-md border border-[#D8DFDF] bg-[#FFFFFF] hover:bg-[#EFECE4] px-3 py-1.5 font-semibold text-[#172D44]"
                         >
-                          Open Map
-                        </a>
+                          Show more pins
+                        </button>
+                      )}
+                      {visiblePinCount > 6 && (
+                        <button
+                          type="button"
+                          onClick={() => setVisiblePinCount(6)}
+                          className="rounded-md border border-[#D8DFDF] bg-[#F7F5EF] hover:bg-[#EFECE4] px-3 py-1.5 font-medium text-[#536574]"
+                        >
+                          Show fewer
+                        </button>
                       )}
                     </div>
-                  )
+                  </div>
                 )}
-              </div>
+              </>
             )}
           </div>
         )}
@@ -2584,6 +2722,16 @@ export function MaterialsMarketWorkspace() {
 
                     <p className="text-xs text-[#536574]">
                       {sup.distance_label}
+                      {(sup.phone_e164 || sup.phone) && (
+                        <span className="ml-2 font-mono text-[#172D44]">
+                          · Tel: {sup.phone_e164 || sup.phone}
+                        </span>
+                      )}
+                      {sup.freshness?.label && (
+                        <span className="ml-2 text-[#536574]">
+                          · {sup.freshness.label}
+                        </span>
+                      )}
                     </p>
 
                     {sup.notes && sup.notes.length > 0 && (

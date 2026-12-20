@@ -5,20 +5,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   FileText,
-  FlaskConical,
   Info,
-  Sliders,
-  Store,
 } from "lucide-react";
 import { ConcreteMixInput, MIX_FIELD_ORDER } from "@/types/mix";
 import {
   DEFAULT_MIX,
+  computeWaterBinderRatio,
+  computeWaterCementRatio,
   validateConcreteMix,
 } from "@/lib/constants/mixDefaults";
 import { MixInputForm } from "@/components/forms/MixInputForm";
@@ -33,44 +31,34 @@ const COLOR_STYLES: Record<
   string,
   {
     border: string;
-    bg: string;
     badgeBg: string;
     badgeText: string;
     valueText: string;
-    defaultRatingLabel: string;
   }
 > = {
   green: {
-    border: "border-[#146C43]/40",
-    bg: "bg-[#FFFFFF]",
+    border: "border-[#146C43]/35",
     badgeBg: "bg-[#E6F4EC]",
     badgeText: "text-[#146C43]",
     valueText: "text-[#146C43]",
-    defaultRatingLabel: "Good",
   },
   yellow: {
-    border: "border-[#805700]/40",
-    bg: "bg-[#FFFFFF]",
+    border: "border-[#805700]/35",
     badgeBg: "bg-[#FFF3CD]",
     badgeText: "text-[#805700]",
     valueText: "text-[#805700]",
-    defaultRatingLabel: "Normal",
   },
   red: {
-    border: "border-[#B42318]/40",
-    bg: "bg-[#FFFFFF]",
+    border: "border-[#B42318]/35",
     badgeBg: "bg-[#FCE9E7]",
     badgeText: "text-[#B42318]",
     valueText: "text-[#B42318]",
-    defaultRatingLabel: "Poor",
   },
   neutral: {
     border: "border-[#D8DFDF]",
-    bg: "bg-[#FFFFFF]",
     badgeBg: "bg-[#EDF0F2]",
     badgeText: "text-[#536574]",
     valueText: "text-[#172D44]",
-    defaultRatingLabel: "Not enough comparable data",
   },
 };
 
@@ -110,16 +98,16 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // Target & Comparison settings
+  // Advanced comparison & target context (expandable in Predict mode)
+  const [showAdvancedComparison, setShowAdvancedComparison] = useState(false);
   const [targetStrengthText, setTargetStrengthText] = useState<string>("");
   const [targetClass, setTargetClass] = useState<string>("");
   const [comparisonMode, setComparisonMode] = useState<"selected_reference" | "market_cohort">(
     "selected_reference"
   );
   const [tolerancePct, setTolerancePct] = useState<number>(5.0);
-  const [simulateIncompletePrice, setSimulateIncompletePrice] = useState<boolean>(false);
 
-  // Optimizer settings (only used when isOptimizePage === true)
+  // Optimizer parameters
   const [optTargetMpa, setOptTargetMpa] = useState<string>("40");
   const [optAgeDays, setOptAgeDays] = useState<string>("28");
   const [optMaxWc, setOptMaxWc] = useState<string>("0.55");
@@ -143,13 +131,20 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
   const [schemaInfo, setSchemaInfo] = useState<any | null>(null);
 
   useEffect(() => {
-    apiGet("/schema/mix-input")
-      .then((data) => setSchemaInfo(data))
+    let cancelled = false;
+    const controller = new AbortController();
+
+    apiGet("/schema/mix-input", { signal: controller.signal })
+      .then((data) => {
+        if (!cancelled) setSchemaInfo(data);
+      })
       .catch(() => null);
 
     if (!isOptimizePage) {
       let initialMixToEval = DEFAULT_MIX;
       let initialTargetMpa: number | null = null;
+      let usedTransfer = false;
+
       if (typeof window !== "undefined") {
         const transferredRaw = window.sessionStorage.getItem(
           "astramix_predict_candidate_transfer"
@@ -159,72 +154,98 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
             const parsed = JSON.parse(transferredRaw);
             if (parsed?.mix) {
               initialMixToEval = fromCanonicalMixPayload(parsed.mix);
+              usedTransfer = true;
               setMix(initialMixToEval);
               if (parsed.target_strength_mpa) {
                 setTargetStrengthText(String(parsed.target_strength_mpa));
                 initialTargetMpa = Number(parsed.target_strength_mpa);
+                setShowAdvancedComparison(true);
               }
               setTransferredBanner(
-                "Loaded candidate mix transferred from Mix Optimizer. Evaluating strength, cost, and embodied emissions."
+                "Loaded candidate mix from Mix Optimization. Displaying full evaluation below."
               );
             }
           } catch {
-            // ignore malformed transfer
+            // ignore malformed transfer payload
           }
-          window.sessionStorage.removeItem("astramix_predict_candidate_transfer");
         }
       }
 
-      apiPost<any>("/mix-lab/evaluate", {
-        mix: toCanonicalMixPayload(initialMixToEval),
-        target_strength_mpa: initialTargetMpa,
-        comparison_mode: "selected_reference",
-        tolerance_pct: 5.0,
-        currency: "USD",
-      })
+      setLoading(true);
+      apiPost<any>(
+        "/mix-lab/evaluate",
+        {
+          mix: toCanonicalMixPayload(initialMixToEval),
+          target_strength_mpa: initialTargetMpa,
+          comparison_mode: "selected_reference",
+          tolerance_pct: 5.0,
+          currency: "USD",
+        },
+        { signal: controller.signal }
+      )
         .then((data) => {
+          if (cancelled) return;
           setEvalResult(data);
-          if (data?.cards) {
-            const strCard = data.cards.predicted_strength ?? data.cards.strength;
-            const co2Card = data.cards.estimated_embodied_emissions ?? data.cards.emissions;
-            const costCard = data.cards.estimated_ingredient_cost ?? data.cards.cost;
-            if (strCard && co2Card && costCard) {
-              saveLastReport({
-                createdAt: new Date().toISOString(),
-                mix: initialMixToEval,
-                provenance: data.provenance,
-                strength: {
-                  predictedStrengthMPa: Number(strCard.headline_value ?? 0),
-                  ageDays: Number(strCard.curing_age_days ?? initialMixToEval.ageDays),
-                  waterCementRatio: Number(data.provenance?.water_cement_ratio ?? 0),
-                  waterBinderRatio: Number(data.provenance?.water_binder_ratio ?? 0),
-                  modelVersion: data.provenance?.model_version ?? "v0.1",
-                  warnings: strCard.details?.warnings ?? [],
-                  estimatedErrorRMSEMPa: strCard.details?.estimated_error_rmse_mpa,
-                  estimatedErrorMAEMPa: strCard.details?.estimated_error_mae_mpa,
-                },
-                co2: {
-                  totalCo2KgPerM3: Number(
-                    co2Card.known_subtotal_co2_kg_per_m3 ?? co2Card.headline_value ?? 0
-                  ),
-                  breakdownKgPerM3: co2Card.details?.breakdown_kg_per_m3 ?? {},
-                  isComplete: Boolean(co2Card.is_complete ?? true),
-                },
-                cost: {
-                  currency: costCard.currency ?? "USD",
-                  totalCostPerM3: Number(
-                    costCard.known_subtotal_per_m3 ?? costCard.headline_value ?? 0
-                  ),
-                  breakdownPerM3: costCard.details?.breakdown_per_m3 ?? {},
-                  isComplete: Boolean(costCard.is_complete ?? true),
-                },
-              });
-            }
+          persistEvaluationToReport(data, initialMixToEval);
+          if (usedTransfer && typeof window !== "undefined") {
+            window.sessionStorage.removeItem("astramix_predict_candidate_transfer");
           }
         })
-        .catch(() => null);
+        .catch(() => null)
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
     }
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [isOptimizePage]);
+
+  function persistEvaluationToReport(data: any, evaluatedMix: ConcreteMixInput) {
+    if (!data?.cards) return;
+    const strCard = data.cards.predicted_strength ?? data.cards.strength;
+    const co2Card = data.cards.estimated_embodied_emissions ?? data.cards.emissions;
+    const costCard = data.cards.estimated_ingredient_cost ?? data.cards.cost;
+    if (!strCard || !co2Card || !costCard) return;
+
+    saveLastReport({
+      createdAt: new Date().toISOString(),
+      mix: evaluatedMix,
+      provenance: data.provenance,
+      strength: {
+        predictedStrengthMPa: Number(strCard.headline_value ?? 0),
+        ageDays: Number(strCard.curing_age_days ?? evaluatedMix.ageDays),
+        waterCementRatio: Number(data.provenance?.water_cement_ratio ?? 0),
+        waterBinderRatio: Number(data.provenance?.water_binder_ratio ?? 0),
+        modelVersion: data.provenance?.model_version ?? "v0.2-grouped",
+        warnings: strCard.details?.warnings ?? [],
+        estimatedErrorRMSEMPa: strCard.details?.estimated_error_rmse_mpa,
+        estimatedErrorMAEMPa: strCard.details?.estimated_error_mae_mpa,
+        comparisonSummary: strCard.summary,
+      },
+      co2: {
+        totalCo2KgPerM3: Number(
+          co2Card.known_subtotal_co2_kg_per_m3 ?? co2Card.headline_value ?? 0
+        ),
+        breakdownKgPerM3: co2Card.details?.breakdown_kg_per_m3 ?? {},
+        lineItems: co2Card.details?.line_items ?? [],
+        isComplete: Boolean(co2Card.is_complete ?? true),
+        comparisonSummary: co2Card.summary,
+      },
+      cost: {
+        currency: costCard.currency ?? "USD",
+        totalCostPerM3: Number(
+          costCard.known_subtotal_per_m3 ?? costCard.headline_value ?? 0
+        ),
+        breakdownPerM3: costCard.details?.breakdown_per_m3 ?? {},
+        lineItems: costCard.details?.line_items ?? [],
+        isComplete: Boolean(costCard.is_complete ?? true),
+        comparisonSummary: costCard.summary,
+      },
+    });
+  }
 
   const clearFieldError = (field: string) => {
     setFieldErrors((prev) => {
@@ -241,14 +262,16 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
     if (targetStrengthText.trim() !== "") {
       const tVal = Number(targetStrengthText.trim());
       if (!Number.isFinite(tVal) || tVal <= 0 || tVal > 150) {
-        setBannerError("Target compressive strength must be a finite number between 0 and 150 MPa.");
+        setBannerError(
+          "Target compressive strength must be a finite number between 0 and 150 MPa."
+        );
         return;
       }
     }
 
     if (Object.keys(clientErrors).length > 0) {
       setFieldErrors(clientErrors);
-      setBannerError("Please fix the highlighted input range or type errors before running prediction.");
+      setBannerError("Correct the highlighted input bounds before running prediction.");
       const firstField = MIX_FIELD_ORDER.find((f) => clientErrors[f]);
       if (firstField) {
         document.getElementById(firstField)?.focus();
@@ -270,61 +293,15 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
         currency: "USD",
       };
 
-      if (simulateIncompletePrice) {
-        payload.strict_custom_prices = true;
-        payload.unit_costs = {
-          cement: 0.12,
-          blast_furnace_slag: 0.06,
-          fly_ash: 0.04,
-          water: 0.002,
-          superplasticizer: null,
-          coarse_aggregate: null,
-          fine_aggregate: 0.02,
-        };
-      }
-
       const data = await apiPost<any>("/mix-lab/evaluate", payload);
       setEvalResult(data);
-
-      if (data?.cards) {
-        const strCard = data.cards.predicted_strength ?? data.cards.strength;
-        const co2Card = data.cards.estimated_embodied_emissions ?? data.cards.emissions;
-        const costCard = data.cards.estimated_ingredient_cost ?? data.cards.cost;
-        if (strCard && co2Card && costCard) {
-          saveLastReport({
-            createdAt: new Date().toISOString(),
-            mix,
-            provenance: data.provenance,
-            strength: {
-              predictedStrengthMPa: Number(strCard.headline_value ?? 0),
-              ageDays: Number(strCard.curing_age_days ?? mix.ageDays),
-              waterCementRatio: Number(data.provenance?.water_cement_ratio ?? 0),
-              waterBinderRatio: Number(data.provenance?.water_binder_ratio ?? 0),
-              modelVersion: data.provenance?.model_version ?? "v0.1",
-              warnings: strCard.details?.warnings ?? [],
-              estimatedErrorRMSEMPa: strCard.details?.estimated_error_rmse_mpa,
-              estimatedErrorMAEMPa: strCard.details?.estimated_error_mae_mpa,
-            },
-            co2: {
-              totalCo2KgPerM3: Number(co2Card.known_subtotal_co2_kg_per_m3 ?? co2Card.headline_value ?? 0),
-              breakdownKgPerM3: co2Card.details?.breakdown_kg_per_m3 ?? {},
-              isComplete: Boolean(co2Card.is_complete ?? true),
-            },
-            cost: {
-              currency: costCard.currency ?? "USD",
-              totalCostPerM3: Number(costCard.known_subtotal_per_m3 ?? costCard.headline_value ?? 0),
-              breakdownPerM3: costCard.details?.breakdown_per_m3 ?? {},
-              isComplete: Boolean(costCard.is_complete ?? true),
-            },
-          });
-        }
-      }
+      persistEvaluationToReport(data, mix);
     } catch (err) {
       if (err instanceof ApiError) {
         setFieldErrors(err.fieldErrors);
         setBannerError(err.message);
       } else {
-        setBannerError("Failed to evaluate mix. Verify backend server connection.");
+        setBannerError("Unable to evaluate mix. Check the API connection and try again.");
       }
     } finally {
       setLoading(false);
@@ -368,13 +345,13 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
     const alphaNum = Number(optAlpha.trim());
     const betaNum = Number(optBeta.trim());
     if (optAlpha.trim() === "" || !Number.isFinite(alphaNum) || alphaNum < 0) {
-      errs.alpha = "CO₂ weight (alpha) must be a non-negative number.";
+      errs.alpha = "Carbon weight (α) must be a non-negative number.";
     }
     if (optBeta.trim() === "" || !Number.isFinite(betaNum) || betaNum < 0) {
-      errs.beta = "Cost weight (beta) must be a non-negative number.";
+      errs.beta = "Cost weight (β) must be a non-negative number.";
     }
     if (!errs.alpha && !errs.beta && alphaNum === 0 && betaNum === 0) {
-      errs.alpha = "alpha and beta cannot both be zero.";
+      errs.alpha = "Carbon weight (α) and cost weight (β) cannot both be zero.";
     }
 
     if (Object.keys(errs).length > 0) {
@@ -401,8 +378,8 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
       });
 
       setOptStatusInfo({
-        success: data.success,
-        isOptimum: data.is_optimum,
+        success: Boolean(data.success),
+        isOptimum: Boolean(data.is_optimum),
         solverStatus: data.solver_status,
         failureReason: data.failure_reason,
         statusLabel:
@@ -437,6 +414,7 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
       const strCard = data.cards?.predicted_strength ?? data.cards?.strength;
       const co2Card = data.cards?.estimated_embodied_emissions ?? data.cards?.emissions;
       const costCard = data.cards?.estimated_ingredient_cost ?? data.cards?.cost;
+
       saveLastReport({
         createdAt: new Date().toISOString(),
         mix: resolvedMix,
@@ -446,19 +424,28 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
           ageDays: Number(resolvedMix.ageDays),
           waterCementRatio: Number(data.water_cement_ratio ?? 0),
           waterBinderRatio: Number(data.water_binder_ratio ?? 0),
-          modelVersion: data.provenance?.model_version ?? "v0.1",
+          modelVersion: data.provenance?.model_version ?? "v0.2-grouped",
           warnings: strCard?.details?.warnings ?? data.warnings ?? [],
           estimatedErrorRMSEMPa: strCard?.details?.estimated_error_rmse_mpa,
           estimatedErrorMAEMPa: strCard?.details?.estimated_error_mae_mpa,
+          comparisonSummary: strCard?.summary,
         },
         co2: {
-          totalCo2KgPerM3: Number(data.co2_kg_per_m3 ?? co2Card?.known_subtotal_co2_kg_per_m3 ?? 0),
+          totalCo2KgPerM3: Number(
+            data.co2_kg_per_m3 ?? co2Card?.known_subtotal_co2_kg_per_m3 ?? 0
+          ),
           breakdownKgPerM3: co2Card?.details?.breakdown_kg_per_m3 ?? {},
+          lineItems: co2Card?.details?.line_items ?? [],
+          isComplete: Boolean(co2Card?.is_complete ?? true),
+          comparisonSummary: co2Card?.summary,
         },
         cost: {
           currency: costCard?.currency ?? "USD",
           totalCostPerM3: Number(data.cost_per_m3 ?? costCard?.known_subtotal_per_m3 ?? 0),
           breakdownPerM3: costCard?.details?.breakdown_per_m3 ?? {},
+          lineItems: costCard?.details?.line_items ?? [],
+          isComplete: Boolean(costCard?.is_complete ?? true),
+          comparisonSummary: costCard?.summary,
         },
         optimized: {
           mix: resolvedMix,
@@ -487,7 +474,7 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
       if (err instanceof ApiError) {
         setBannerError(err.message);
       } else {
-        setBannerError("Optimization request failed.");
+        setBannerError("Optimization request failed. Check the API connection and try again.");
       }
     } finally {
       setLoading(false);
@@ -510,7 +497,7 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
   const handleUseMixInMarket = () => {
     const vol = Number(projectVolumeM3);
     if (!Number.isFinite(vol) || vol <= 0) {
-      setBannerError("Enter a valid positive project volume in m³ before sending to Materials Market.");
+      setBannerError("Enter a positive batch volume in m³ before transferring to Materials Market.");
       return;
     }
     const transferPayload = {
@@ -531,82 +518,114 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
   const cards = evalResult?.cards;
   const provenance = evalResult?.provenance;
 
+  const hasCustomComparison =
+    targetStrengthText.trim() !== "" ||
+    targetClass !== "" ||
+    comparisonMode !== "selected_reference" ||
+    tolerancePct !== 5.0;
+
+  const activeWc = computeWaterCementRatio(mix.water, mix.cement);
+  const activeWb = computeWaterBinderRatio(
+    mix.water,
+    mix.cement,
+    mix.blastFurnaceSlag,
+    mix.flyAsh
+  );
+
+  // Explicit state classification for optimization recipe readout (Section 6)
+  const optimizationStateLabel = !optStatusInfo
+    ? {
+        badge: "Starting recipe",
+        tone: "bg-[#EDF0F2] text-[#536574] border-[#D8DFDF]",
+        note: "Default reference mix shown before optimization. Run constrained optimization above to generate a search candidate.",
+      }
+    : optStatusInfo.success && optStatusInfo.isOptimum
+    ? {
+        badge: "Optimum within finite set",
+        tone: "bg-[#E6F4EC] text-[#146C43] border-[#146C43]/35",
+        note: "Exhaustively verified optimum over the declared finite candidate set. Still requires laboratory trial batching.",
+      }
+    : optStatusInfo.success
+    ? {
+        badge: "Feasible candidate found",
+        tone: "bg-[#E6F4EC] text-[#146C43] border-[#146C43]/35",
+        note: "Best feasible candidate found within the deterministic search budget. Not a guaranteed global optimum and not a substitute for structural code verification or laboratory testing.",
+      }
+    : {
+        badge: "No feasible candidate found",
+        tone: "bg-[#FCE9E7] text-[#B42318] border-[#B42318]/35",
+        note: "No candidate within the search budget satisfied every constraint simultaneously. The closest evaluated candidate is shown for diagnostic inspection only.",
+      };
+
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-      {/* Top Header & Dedicated Route Navigation */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[#D8DFDF] pb-6">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 mb-2">
-            <Link
-              href="/mix-lab"
-              className="inline-flex items-center gap-1 rounded-full bg-[#EFECE4] border border-[#D8DFDF] px-3 py-1 text-xs font-bold text-[#172D44] hover:bg-[#FFFFFF]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Mix Lab Hub</span>
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      {/* Workspace Header & Sub-Navigation */}
+      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 border-b border-[#D8DFDF] pb-5">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 text-xs text-[#536574]">
+            <Link href="/mix-lab" className="hover:text-[#176B65] font-medium">
+              Mix Lab
             </Link>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4EC] border border-[#176B65]/25 px-3 py-1 text-xs font-bold text-[#176B65]">
-              {isOptimizePage ? (
-                <>
-                  <Sliders className="h-3.5 w-3.5" />
-                  <span>Workflow 2 · Mix Optimization (Schema v{schemaInfo?.schema_version ?? "1.0.0"})</span>
-                </>
-              ) : (
-                <>
-                  <FlaskConical className="h-3.5 w-3.5" />
-                  <span>Workflow 1 · Strength Prediction (Schema v{schemaInfo?.schema_version ?? "1.0.0"})</span>
-                </>
-              )}
+            <span aria-hidden="true">/</span>
+            <span className="font-mono text-[#176B65]">
+              {isOptimizePage ? "Optimization" : "Prediction"}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#172D44]">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#172D44]">
             {isOptimizePage
-              ? "Optimize Concrete Mix Proportions for Target Strength"
-              : "Predict Concrete Strength, Cost & Embodied Emissions"}
+              ? "Constrained Mix Optimization"
+              : "Concrete Strength Prediction"}
           </h1>
-          <p className="mt-1 text-sm text-[#536574] max-w-3xl">
+          <p className="text-sm text-[#536574] max-w-2xl">
             {isOptimizePage
-              ? "Specify target compressive strength, curing age, maximum w/c and w/b ratios, and cost vs. carbon weights. Candidate mixes can be sent to Strength Prediction with one click."
-              : "Enter one known 1 m³ concrete composition and curing age to evaluate compressive strength, ingredient cost, and embodied carbon with clear comparison badges."}
+              ? "Set target compressive strength, curing age, water-ratio limits, and carbon/cost weights to search for feasible constituent proportions."
+              : "Enter a 1 m³ concrete recipe and curing age to estimate compressive strength, ingredient cost, and cradle-to-gate embodied carbon."}
           </p>
         </div>
 
-        {/* Dedicated Route Links (Separate Workflows) */}
-        <div className="flex items-center rounded-xl bg-[#EFECE4] p-1 border border-[#D8DFDF] self-start">
+        {/* Mode Switcher */}
+        <div
+          role="tablist"
+          aria-label="Mix Lab workflow"
+          className="inline-flex rounded-md border border-[#D8DFDF] bg-[#EFECE4] p-1 self-start"
+        >
           <Link
             href="/mix-lab/predict"
-            className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition-all ${
+            role="tab"
+            aria-selected={!isOptimizePage}
+            className={`rounded px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               !isOptimizePage
                 ? "bg-[#FFFFFF] text-[#176B65] shadow-xs"
                 : "text-[#536574] hover:text-[#172D44]"
             }`}
           >
-            <FlaskConical className="h-3.5 w-3.5" />
-            <span>Predict Strength</span>
+            Strength Prediction
           </Link>
           <Link
             href="/mix-lab/optimize"
-            className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold transition-all ${
+            role="tab"
+            aria-selected={isOptimizePage}
+            className={`rounded px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               isOptimizePage
                 ? "bg-[#FFFFFF] text-[#A65429] shadow-xs"
                 : "text-[#536574] hover:text-[#172D44]"
             }`}
           >
-            <Sliders className="h-3.5 w-3.5" />
-            <span>Optimize Mix</span>
+            Mix Optimization
           </Link>
         </div>
       </div>
 
       {transferredBanner && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-[#146C43]/30 bg-[#E6F4EC] px-4 py-3 text-xs font-semibold text-[#146C43]">
+        <div className="flex items-center justify-between gap-3 rounded-md border border-[#146C43]/30 bg-[#E6F4EC] px-4 py-2.5 text-xs font-medium text-[#146C43]">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{transferredBanner}</span>
           </div>
           <button
             type="button"
             onClick={() => setTransferredBanner(null)}
-            className="text-xs font-bold underline"
+            className="text-xs font-semibold underline"
           >
             Dismiss
           </button>
@@ -616,140 +635,20 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
       {bannerError && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-xl border border-[#B42318]/40 bg-[#FCE9E7] px-4 py-3 text-xs font-semibold text-[#B42318]"
+          className="flex items-start gap-2.5 rounded-md border border-[#B42318]/40 bg-[#FCE9E7] px-4 py-3 text-xs font-medium text-[#B42318]"
         >
-          <AlertTriangle className="h-4 w-4 shrink-0 text-[#B42318] mt-0.5" />
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{bannerError}</span>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Column: Either Predict Input Form OR Optimize Constraints Form (Never Merged) */}
-        <div className="lg:col-span-6 space-y-6 rounded-2xl border border-[#D8DFDF] bg-[#EFECE4]/60 p-5">
+        {/* Left Column: Inputs */}
+        <div className="lg:col-span-6 space-y-5">
           {!isOptimizePage ? (
             <>
-              {/* Predict Mode: Comparison & Target Context */}
-              <div className="rounded-xl border border-[#D8DFDF] bg-[#FFFFFF] p-4 space-y-3">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#172D44]">
-                  Comparison &amp; Target Context
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="target-strength-input"
-                      className="block text-xs font-semibold text-[#172D44] mb-1"
-                    >
-                      Optional Target Strength (MPa)
-                    </label>
-                    <input
-                      id="target-strength-input"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="Leave blank for neutral context"
-                      value={targetStrengthText}
-                      onChange={(e) => setTargetStrengthText(e.target.value)}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#FFFFFF] px-2.5 font-mono text-xs text-[#172D44]"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="target-class-select"
-                      className="block text-xs font-semibold text-[#172D44] mb-1"
-                    >
-                      Standard Grade / Specimen Basis
-                    </label>
-                    <select
-                      id="target-class-select"
-                      value={targetClass}
-                      onChange={(e) => {
-                        const code = e.target.value;
-                        setTargetClass(code);
-                        const found = schemaInfo?.strength_classes?.find(
-                          (sc: any) => sc.code === code
-                        );
-                        if (found) {
-                          setTargetStrengthText(String(found.cylinder_mpa));
-                        }
-                      }}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#FFFFFF] px-2 text-xs text-[#172D44]"
-                    >
-                      <option value="">No preset class (custom / neutral)</option>
-                      <option value="C20/25">EN 206 C20/25 (20 MPa cyl / 25 MPa cube @ 28d)</option>
-                      <option value="C25/30">EN 206 C25/30 (25 MPa cyl / 30 MPa cube @ 28d)</option>
-                      <option value="C30/37">EN 206 C30/37 (30 MPa cyl / 37 MPa cube @ 28d)</option>
-                      <option value="C35/45">EN 206 C35/45 (35 MPa cyl / 45 MPa cube @ 28d)</option>
-                      <option value="C40/50">EN 206 C40/50 (40 MPa cyl / 50 MPa cube @ 28d)</option>
-                      <option value="ACI-3000psi">ACI 3000 psi (20.7 MPa cyl @ 28d)</option>
-                      <option value="ACI-4000psi">ACI 4000 psi (27.6 MPa cyl @ 28d)</option>
-                      <option value="ACI-5000psi">ACI 5000 psi (34.5 MPa cyl @ 28d)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label
-                      htmlFor="comparison-mode-select"
-                      className="block text-xs font-semibold text-[#172D44] mb-1"
-                    >
-                      Cost &amp; Emissions Comparison Mode
-                    </label>
-                    <select
-                      id="comparison-mode-select"
-                      value={comparisonMode}
-                      onChange={(e) =>
-                        setComparisonMode(
-                          e.target.value as "selected_reference" | "market_cohort"
-                        )
-                      }
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#FFFFFF] px-2 text-xs text-[#172D44]"
-                    >
-                      <option value="selected_reference">
-                        Compared with selected reference (OPC 380 baseline)
-                      </option>
-                      <option value="market_cohort">
-                        Local market cohort percentile bands (requires ≥ 10 obs)
-                      </option>
-                    </select>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="tolerance-pct-input"
-                      className="block text-xs font-semibold text-[#172D44] mb-1"
-                    >
-                      Reference Tolerance Band (±%)
-                    </label>
-                    <input
-                      id="tolerance-pct-input"
-                      type="number"
-                      min={0}
-                      max={50}
-                      step={0.5}
-                      value={tolerancePct}
-                      onChange={(e) => setTolerancePct(Number(e.target.value) || 5.0)}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#FFFFFF] px-2.5 font-mono text-xs text-[#172D44]"
-                    />
-                  </div>
-                </div>
-
-                <label className="flex items-center gap-2 pt-1 text-xs text-[#536574] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={simulateIncompletePrice}
-                    onChange={(e) => setSimulateIncompletePrice(e.target.checked)}
-                    className="rounded border-[#D8DFDF] text-[#176B65]"
-                  />
-                  <span>
-                    Test incomplete ingredient price state (omit superplasticizer &amp; coarse aggregate prices to verify non-zero coverage handling)
-                  </span>
-                </label>
-              </div>
-
-              {/* Predict Mode: Mix Proportions Form */}
-              <div className="space-y-3">
-                <h2 className="text-sm font-bold text-[#172D44]">
-                  Known Mix Proportions &amp; Curing Age (per m³)
-                </h2>
+              {/* Mix Proportions Form (4 logical engineering groups) */}
+              <div className="rounded-lg border border-[#D8DFDF] bg-[#EFECE4]/60 p-5">
                 <MixInputForm
                   value={mix}
                   onChange={setMix}
@@ -760,36 +659,166 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                   loading={loading}
                 />
               </div>
+
+              {/* Expandable Comparison & Target Settings */}
+              <div className="rounded-lg border border-[#D8DFDF] bg-[#FFFFFF]">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedComparison((prev) => !prev)}
+                  aria-expanded={showAdvancedComparison}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-[#172D44] hover:bg-[#F7F5EF] transition-colors rounded-lg"
+                >
+                  <span className="flex items-center gap-2">
+                    <span>Comparison &amp; target settings</span>
+                    {hasCustomComparison && (
+                      <span className="rounded bg-[#E8F3F1] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#176B65]">
+                        Active
+                      </span>
+                    )}
+                  </span>
+                  {showAdvancedComparison ? (
+                    <ChevronUp className="h-4 w-4 text-[#536574]" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-[#536574]" aria-hidden="true" />
+                  )}
+                </button>
+
+                {showAdvancedComparison && (
+                  <div className="border-t border-[#D8DFDF] p-4 space-y-3.5">
+                    <p className="text-xs text-[#536574]">
+                      Optional comparison context for evaluating predicted strength against a target
+                      grade, and cost/carbon against either the baseline OPC 380 mix or a market
+                      cohort.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="target-strength-input"
+                          className="block text-xs font-semibold text-[#172D44] mb-1"
+                        >
+                          Target strength (MPa, optional)
+                        </label>
+                        <input
+                          id="target-strength-input"
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="Leave blank for distribution context"
+                          value={targetStrengthText}
+                          onChange={(e) => setTargetStrengthText(e.target.value)}
+                          className="h-9 w-full rounded border border-[#D8DFDF] bg-[#FFFFFF] px-2.5 font-mono text-xs text-[#172D44]"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="target-class-select"
+                          className="block text-xs font-semibold text-[#172D44] mb-1"
+                        >
+                          Reference strength class
+                        </label>
+                        <select
+                          id="target-class-select"
+                          value={targetClass}
+                          onChange={(e) => {
+                            const code = e.target.value;
+                            setTargetClass(code);
+                            const found = schemaInfo?.strength_classes?.find(
+                              (sc: any) => sc.code === code
+                            );
+                            if (found) {
+                              setTargetStrengthText(String(found.cylinder_mpa));
+                            }
+                          }}
+                          className="h-9 w-full rounded border border-[#D8DFDF] bg-[#FFFFFF] px-2 text-xs text-[#172D44]"
+                        >
+                          <option value="">No preset class</option>
+                          <option value="C20/25">EN 206 C20/25 (20 MPa cyl / 25 MPa cube @ 28d)</option>
+                          <option value="C25/30">EN 206 C25/30 (25 MPa cyl / 30 MPa cube @ 28d)</option>
+                          <option value="C30/37">EN 206 C30/37 (30 MPa cyl / 37 MPa cube @ 28d)</option>
+                          <option value="C35/45">EN 206 C35/45 (35 MPa cyl / 45 MPa cube @ 28d)</option>
+                          <option value="C40/50">EN 206 C40/50 (40 MPa cyl / 50 MPa cube @ 28d)</option>
+                          <option value="ACI-3000psi">ACI 3000 psi (20.7 MPa cyl @ 28d)</option>
+                          <option value="ACI-4000psi">ACI 4000 psi (27.6 MPa cyl @ 28d)</option>
+                          <option value="ACI-5000psi">ACI 5000 psi (34.5 MPa cyl @ 28d)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="comparison-mode-select"
+                          className="block text-xs font-semibold text-[#172D44] mb-1"
+                        >
+                          Cost &amp; carbon comparison basis
+                        </label>
+                        <select
+                          id="comparison-mode-select"
+                          value={comparisonMode}
+                          onChange={(e) =>
+                            setComparisonMode(
+                              e.target.value as "selected_reference" | "market_cohort"
+                            )
+                          }
+                          className="h-9 w-full rounded border border-[#D8DFDF] bg-[#FFFFFF] px-2 text-xs text-[#172D44]"
+                        >
+                          <option value="selected_reference">
+                            OPC 380 kg/m³ reference mix
+                          </option>
+                          <option value="market_cohort">
+                            Market cohort percentiles (requires ≥ 10 obs)
+                          </option>
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="tolerance-pct-input"
+                          className="block text-xs font-semibold text-[#172D44] mb-1"
+                        >
+                          Reference tolerance band (±%)
+                        </label>
+                        <input
+                          id="tolerance-pct-input"
+                          type="number"
+                          min={0}
+                          max={50}
+                          step={0.5}
+                          value={tolerancePct}
+                          onChange={(e) => setTolerancePct(Number(e.target.value) || 5.0)}
+                          className="h-9 w-full rounded border border-[#D8DFDF] bg-[#FFFFFF] px-2.5 font-mono text-xs text-[#172D44]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </>
           ) : (
             <>
-              {/* Optimize Mode: Constrained Multi-Objective Optimizer Form */}
+              {/* Optimization Constraints Form */}
               <form
                 onSubmit={handleRunOptimization}
                 noValidate
-                className="rounded-xl border border-[#D8DFDF] bg-[#FFFFFF] p-5 space-y-4"
+                className="rounded-lg border border-[#D8DFDF] bg-[#FFFFFF] p-5 space-y-5"
               >
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-[#172D44]">
-                    Constrained Multi-Objective Optimization
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8DFDF] pb-3">
+                  <h2 className="text-sm font-semibold text-[#172D44]">
+                    Design Constraints &amp; Objective Preferences
                   </h2>
-                  <span className="rounded bg-[#F5E7DB] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#A65429]">
-                    UCI Training Bounds Enforced
+                  <span className="font-mono text-[11px] text-[#536574]">
+                    UCI bounds enforced
                   </span>
                 </div>
-                <p className="text-xs text-[#536574] leading-relaxed">
-                  Searches strictly within the validated UCI training-data bounds. Enforces{" "}
-                  <code>w/c = water / cement</code> and{" "}
-                  <code>w/b = water / (cement + slag + fly ash)</code> separately, and verifies the returned mix against all constraints before marking it optimal.
-                </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label
                       htmlFor="opt-target_strength_mpa"
-                      className="block text-xs font-bold text-[#172D44] mb-1"
+                      className="block text-xs font-semibold text-[#172D44] mb-1"
                     >
-                      Target Strength (MPa) <span className="font-mono text-[11px] text-[#536574]">[2.33–82.60]</span>
+                      Target strength (MPa){" "}
+                      <span className="font-mono font-normal text-[11px] text-[#536574]">
+                        2.33–82.60
+                      </span>
                     </label>
                     <input
                       id="opt-target_strength_mpa"
@@ -797,10 +826,10 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                       inputMode="decimal"
                       value={optTargetMpa}
                       onChange={(e) => setOptTargetMpa(e.target.value)}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] text-[#172D44] px-2.5 font-mono text-sm"
+                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] px-2.5 font-mono text-sm text-[#172D44]"
                     />
                     {optErrors.target_strength_mpa && (
-                      <p role="alert" className="mt-1 text-xs font-semibold text-[#B42318]">
+                      <p role="alert" className="mt-1 text-xs font-medium text-[#B42318]">
                         {optErrors.target_strength_mpa}
                       </p>
                     )}
@@ -809,9 +838,12 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                   <div>
                     <label
                       htmlFor="opt-age"
-                      className="block text-xs font-bold text-[#172D44] mb-1"
+                      className="block text-xs font-semibold text-[#172D44] mb-1"
                     >
-                      Curing Age (whole days) <span className="font-mono text-[11px] text-[#536574]">[1–365]</span>
+                      Curing age (days){" "}
+                      <span className="font-mono font-normal text-[11px] text-[#536574]">
+                        1–365 integer
+                      </span>
                     </label>
                     <input
                       id="opt-age"
@@ -819,10 +851,10 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                       inputMode="numeric"
                       value={optAgeDays}
                       onChange={(e) => setOptAgeDays(e.target.value)}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] text-[#172D44] px-2.5 font-mono text-sm"
+                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] px-2.5 font-mono text-sm text-[#172D44]"
                     />
                     {optErrors.age && (
-                      <p role="alert" className="mt-1 text-xs font-semibold text-[#B42318]">
+                      <p role="alert" className="mt-1 text-xs font-medium text-[#B42318]">
                         {optErrors.age}
                       </p>
                     )}
@@ -831,9 +863,9 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                   <div>
                     <label
                       htmlFor="opt-max_w_c_ratio"
-                      className="block text-xs font-bold text-[#172D44] mb-1"
+                      className="block text-xs font-semibold text-[#172D44] mb-1"
                     >
-                      Max Water/Cement (w/c = water/cement)
+                      Max water/cement ratio (w/c)
                     </label>
                     <input
                       id="opt-max_w_c_ratio"
@@ -841,10 +873,13 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                       inputMode="decimal"
                       value={optMaxWc}
                       onChange={(e) => setOptMaxWc(e.target.value)}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] text-[#172D44] px-2.5 font-mono text-sm"
+                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] px-2.5 font-mono text-sm text-[#172D44]"
                     />
+                    <span className="text-[11px] text-[#536574]">
+                      water / Portland cement
+                    </span>
                     {optErrors.max_w_c_ratio && (
-                      <p role="alert" className="mt-1 text-xs font-semibold text-[#B42318]">
+                      <p role="alert" className="mt-1 text-xs font-medium text-[#B42318]">
                         {optErrors.max_w_c_ratio}
                       </p>
                     )}
@@ -853,9 +888,9 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                   <div>
                     <label
                       htmlFor="opt-max_w_b_ratio"
-                      className="block text-xs font-bold text-[#172D44] mb-1"
+                      className="block text-xs font-semibold text-[#172D44] mb-1"
                     >
-                      Max Water/Binder (w/b = water/binder)
+                      Max water/binder ratio (w/b)
                     </label>
                     <input
                       id="opt-max_w_b_ratio"
@@ -863,10 +898,13 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                       inputMode="decimal"
                       value={optMaxWb}
                       onChange={(e) => setOptMaxWb(e.target.value)}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] text-[#172D44] px-2.5 font-mono text-sm"
+                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] px-2.5 font-mono text-sm text-[#172D44]"
                     />
+                    <span className="text-[11px] text-[#536574]">
+                      water / (cement + slag + fly ash), 0.20–1.00
+                    </span>
                     {optErrors.max_w_b_ratio && (
-                      <p role="alert" className="mt-1 text-xs font-semibold text-[#B42318]">
+                      <p role="alert" className="mt-1 text-xs font-medium text-[#B42318]">
                         {optErrors.max_w_b_ratio}
                       </p>
                     )}
@@ -875,9 +913,9 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                   <div>
                     <label
                       htmlFor="opt-alpha"
-                      className="block text-xs font-bold text-[#172D44] mb-1"
+                      className="block text-xs font-semibold text-[#172D44] mb-1"
                     >
-                      Embodied CO₂ Weight (α ≥ 0)
+                      Carbon preference weight (α ≥ 0)
                     </label>
                     <input
                       id="opt-alpha"
@@ -885,10 +923,10 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                       inputMode="decimal"
                       value={optAlpha}
                       onChange={(e) => setOptAlpha(e.target.value)}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] text-[#172D44] px-2.5 font-mono text-sm"
+                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] px-2.5 font-mono text-sm text-[#172D44]"
                     />
                     {optErrors.alpha && (
-                      <p role="alert" className="mt-1 text-xs font-semibold text-[#B42318]">
+                      <p role="alert" className="mt-1 text-xs font-medium text-[#B42318]">
                         {optErrors.alpha}
                       </p>
                     )}
@@ -897,9 +935,9 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                   <div>
                     <label
                       htmlFor="opt-beta"
-                      className="block text-xs font-bold text-[#172D44] mb-1"
+                      className="block text-xs font-semibold text-[#172D44] mb-1"
                     >
-                      Ingredient Cost Weight (β ≥ 0)
+                      Cost preference weight (β ≥ 0)
                     </label>
                     <input
                       id="opt-beta"
@@ -907,194 +945,228 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                       inputMode="decimal"
                       value={optBeta}
                       onChange={(e) => setOptBeta(e.target.value)}
-                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] text-[#172D44] px-2.5 font-mono text-sm"
+                      className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] px-2.5 font-mono text-sm text-[#172D44]"
                     />
                     {optErrors.beta && (
-                      <p role="alert" className="mt-1 text-xs font-semibold text-[#B42318]">
+                      <p role="alert" className="mt-1 text-xs font-medium text-[#B42318]">
                         {optErrors.beta}
                       </p>
                     )}
                   </div>
                 </div>
 
+                {/* Clear Mathematical Interpretation of Normalized Objective */}
+                <div className="rounded-md border border-[#D8DFDF] bg-[#F7F5EF] p-3 text-xs text-[#536574] space-y-1">
+                  <p className="font-semibold text-[#172D44]">
+                    Normalized weighted-sum objective
+                  </p>
+                  <p className="font-mono text-[11px] text-[#172D44]">
+                    J = α · (CO₂ / 352.80 kg/m³) + β · (Cost / 83.00 USD/m³)
+                  </p>
+                  <p className="leading-relaxed">
+                    Both objectives are normalized against the baseline OPC 380 kg/m³ mix so α and β
+                    act as dimensionless weights. The solver executes a deterministic seeded bounded
+                    search (120 evaluations) — it returns the best feasible candidate found rather
+                    than a guaranteed global optimum or Pareto frontier.
+                  </p>
+                </div>
+
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full rounded-xl bg-[#176B65] hover:bg-[#10564F] disabled:opacity-50 text-white py-2.5 px-4 text-xs font-bold shadow-xs transition-colors"
+                  className="w-full rounded-md bg-[#176B65] hover:bg-[#10564F] disabled:opacity-50 text-white py-2.5 px-4 text-sm font-semibold transition-colors"
                 >
-                  {loading ? "Solving Constrained Optimization…" : "Run Constrained Mix Optimization"}
+                  {loading ? "Running bounded search..." : "Run Constrained Mix Optimization"}
                 </button>
               </form>
 
-              {/* Candidate Mix Proportions Readout & Explicit Transfer to Predict */}
-              <div className="rounded-xl border border-[#D8DFDF] bg-[#FFFFFF] p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#172D44]">
-                    Candidate Mix Proportions (1 m³)
-                  </h3>
+              {/* Recipe Readout (explicitly distinguishing starting recipe vs returned candidate) */}
+              <div className="rounded-lg border border-[#D8DFDF] bg-[#FFFFFF] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D8DFDF] pb-3">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-semibold text-[#172D44]">
+                      Mix Proportions (1 m³)
+                    </h3>
+                    <span
+                      className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${optimizationStateLabel.tone}`}
+                    >
+                      {optimizationStateLabel.badge}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={handleUseCandidateInPrediction}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#A65429] hover:bg-[#8C431E] text-white px-3.5 py-2 text-xs font-bold shadow-xs transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#A65429] bg-[#FFFFFF] hover:bg-[#F5E7DB] text-[#A65429] px-3 py-1.5 text-xs font-semibold transition-colors"
                   >
-                    <FlaskConical className="h-3.5 w-3.5" />
-                    <span>Use this mix in prediction</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>Evaluate in Strength Prediction</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 </div>
+
+                <p className="text-xs text-[#536574] leading-relaxed">
+                  {optimizationStateLabel.note}
+                </p>
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                  <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
+                  <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
                     <div className="text-[#536574]">Cement</div>
-                    <div className="font-mono font-bold text-[#172D44]">{mix.cement} kg/m³</div>
+                    <div className="font-mono font-semibold text-[#172D44] mt-0.5">
+                      {mix.cement} kg/m³
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
+                  <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
                     <div className="text-[#536574]">Slag</div>
-                    <div className="font-mono font-bold text-[#172D44]">{mix.blastFurnaceSlag} kg/m³</div>
+                    <div className="font-mono font-semibold text-[#172D44] mt-0.5">
+                      {mix.blastFurnaceSlag} kg/m³
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
+                  <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
                     <div className="text-[#536574]">Fly Ash</div>
-                    <div className="font-mono font-bold text-[#172D44]">{mix.flyAsh} kg/m³</div>
+                    <div className="font-mono font-semibold text-[#172D44] mt-0.5">
+                      {mix.flyAsh} kg/m³
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
+                  <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
                     <div className="text-[#536574]">Water</div>
-                    <div className="font-mono font-bold text-[#172D44]">{mix.water} kg/m³</div>
+                    <div className="font-mono font-semibold text-[#172D44] mt-0.5">
+                      {mix.water} kg/m³
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
+                  <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
                     <div className="text-[#536574]">Superplasticizer</div>
-                    <div className="font-mono font-bold text-[#172D44]">{mix.superplasticizer} kg/m³</div>
+                    <div className="font-mono font-semibold text-[#172D44] mt-0.5">
+                      {mix.superplasticizer} kg/m³
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
+                  <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
                     <div className="text-[#536574]">Coarse Agg.</div>
-                    <div className="font-mono font-bold text-[#172D44]">{mix.coarseAggregate} kg/m³</div>
+                    <div className="font-mono font-semibold text-[#172D44] mt-0.5">
+                      {mix.coarseAggregate} kg/m³
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
+                  <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
                     <div className="text-[#536574]">Fine Agg.</div>
-                    <div className="font-mono font-bold text-[#172D44]">{mix.fineAggregate} kg/m³</div>
+                    <div className="font-mono font-semibold text-[#172D44] mt-0.5">
+                      {mix.fineAggregate} kg/m³
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
+                  <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-2.5">
                     <div className="text-[#536574]">Curing Age</div>
-                    <div className="font-mono font-bold text-[#172D44]">{mix.ageDays} days</div>
+                    <div className="font-mono font-semibold text-[#172D44] mt-0.5">
+                      {mix.ageDays} days
+                    </div>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-[#536574] pt-1 border-t border-[#EFECE4]">
+                  <span>w/c = {activeWc.toFixed(3)}</span>
+                  <span>w/b = {activeWb.toFixed(3)}</span>
                 </div>
               </div>
             </>
           )}
         </div>
 
-        {/* Right Column: Three Primary Result Cards + Provenance + Transfer to Materials Market */}
-        <div className="lg:col-span-6 space-y-6">
-          {/* Optimizer Solver Status Banner (only in optimize mode) */}
+        {/* Right Column: Three Primary Metrics + Provenance + Workflow Transfers */}
+        <div className="lg:col-span-6 space-y-5">
+          {/* Optimizer Solver Status Banner */}
           {isOptimizePage && optStatusInfo && (
             <div
-              className={`rounded-xl border p-4 text-xs ${
+              className={`rounded-lg border p-4 text-xs space-y-1.5 ${
                 optStatusInfo.success
-                  ? "border-[#146C43]/40 bg-[#E6F4EC] text-[#146C43]"
-                  : "border-[#B42318]/40 bg-[#FCE9E7] text-[#B42318]"
+                  ? "border-[#146C43]/35 bg-[#E6F4EC] text-[#146C43]"
+                  : "border-[#B42318]/35 bg-[#FCE9E7] text-[#B42318]"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-bold text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold text-sm">
                   {optStatusInfo.success ? (
-                    <CheckCircle2 className="h-4 w-4 text-[#146C43]" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   ) : (
-                    <AlertTriangle className="h-4 w-4 text-[#B42318]" />
+                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                   )}
                   <span>{optStatusInfo.statusLabel}</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleUseCandidateInPrediction}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#FFFFFF] border border-[#D8DFDF] px-2.5 py-1 text-xs font-bold text-[#172D44] hover:bg-[#EFECE4]"
-                >
-                  <span>Use this mix in prediction</span>
-                  <ArrowRight className="h-3 w-3" />
-                </button>
+                <span className="font-mono text-[11px] bg-[#FFFFFF]/80 px-2 py-0.5 rounded border border-current/20">
+                  {optStatusInfo.solverStatus}
+                </span>
               </div>
+
               {optStatusInfo.failureReason && (
-                <p className="mt-1.5 font-semibold">
-                  Search diagnostic: {optStatusInfo.failureReason}
-                </p>
+                <p className="font-medium">Diagnostic: {optStatusInfo.failureReason}</p>
               )}
-              <p className="mt-1 text-[#536574]">
-                Solver status: <code>{optStatusInfo.solverStatus}</code> · Normalized objective:{" "}
-                <code>{optStatusInfo.objectiveValue}</code>
-                {optStatusInfo.searchMethod ? (
-                  <>
-                    {" "}
-                    · Method: <code>{optStatusInfo.searchMethod}</code> (seed{" "}
-                    <code>{optStatusInfo.seed ?? 42}</code>,{" "}
-                    <code>
-                      {optStatusInfo.evaluationsUsed ?? 0}/{optStatusInfo.evaluationBudget ?? 120}
-                    </code>{" "}
-                    evals)
-                  </>
-                ) : null}
+
+              <p className="text-[#172D44]/80 font-mono text-[11px]">
+                Normalized J = {optStatusInfo.objectiveValue} · Method:{" "}
+                {optStatusInfo.searchMethod ?? "seeded_stratified_bounded_search_v1"} (seed{" "}
+                {optStatusInfo.seed ?? 42}, {optStatusInfo.evaluationsUsed ?? 0}/
+                {optStatusInfo.evaluationBudget ?? 120} evaluations)
               </p>
             </div>
           )}
 
           {!cards ? (
-            <div className="rounded-2xl border border-dashed border-[#D8DFDF] bg-[#FFFFFF] p-10 text-center space-y-3">
-              <FlaskConical className="h-8 w-8 text-[#176B65] mx-auto" />
-              <h3 className="text-base font-bold text-[#172D44]">
-                {isOptimizePage
-                  ? "Ready to Run Constrained Mix Optimization"
-                  : "Ready to Evaluate Your Mix"}
+            <div className="rounded-lg border border-dashed border-[#B8C4C4] bg-[#FFFFFF] p-8 text-center space-y-2">
+              <h3 className="text-sm font-semibold text-[#172D44]">
+                {loading
+                  ? "Evaluating concrete mix..."
+                  : isOptimizePage
+                  ? "Ready to run constrained optimization"
+                  : "Ready to evaluate your mix"}
               </h3>
               <p className="text-xs text-[#536574] max-w-md mx-auto">
                 {isOptimizePage
-                  ? "Set your target strength and water-ratio limits on the left, then click Run Constrained Mix Optimization."
-                  : "Click Predict Strength & Evaluate Mix on the left to generate the three primary result cards with full calculation provenance."}
+                  ? "Set target strength, curing age, and water-ratio limits on the left, then run constrained optimization."
+                  : "Submit your 1 m³ proportions on the left to compute strength, ingredient cost, and embodied carbon."}
               </p>
             </div>
           ) : (
             <div className="space-y-4">
-              {/* CARD 1: PREDICTED STRENGTH */}
+              {/* 1. Compressive Strength */}
               {(() => {
                 const c = cards.predicted_strength ?? cards.strength;
                 if (!c) return null;
                 const st = COLOR_STYLES[c.color] ?? COLOR_STYLES.neutral;
-                const ratingLabel = c.rating_label || st.defaultRatingLabel;
                 return (
-                  <div className={`rounded-2xl border-2 ${st.border} ${st.bg} p-5 shadow-xs space-y-3`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    className={`rounded-lg border ${st.border} bg-[#FFFFFF] p-5 space-y-3`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#536574]">
-                          1 · {c.title}
-                        </span>
-                        <h3 className="text-xs font-semibold text-[#172D44]">
-                          {c.age_label}
-                        </h3>
+                        <p className="font-mono text-[11px] uppercase tracking-wider text-[#536574]">
+                          1 · Compressive Strength
+                        </p>
+                        <h3 className="text-xs text-[#536574] mt-0.5">{c.age_label}</h3>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-black uppercase tracking-wide ${st.badgeBg} ${st.badgeText}`}
-                        >
-                          {ratingLabel}
-                        </span>
-                        <span
-                          className={`rounded-full px-3 py-1 text-xs font-bold ${st.badgeBg} ${st.badgeText}`}
-                        >
-                          {c.badge}
-                        </span>
-                      </div>
+                      <span
+                        className={`rounded px-2.5 py-0.5 text-xs font-semibold ${st.badgeBg} ${st.badgeText}`}
+                      >
+                        {c.badge}
+                      </span>
                     </div>
 
                     <div className="flex items-baseline gap-2">
-                      <span className={`font-mono text-3xl font-black ${st.valueText}`}>
-                        {c.headline_value.toFixed(2)}
+                      <span className={`font-mono text-3xl font-bold ${st.valueText}`}>
+                        {Number(c.headline_value ?? 0).toFixed(2)}
                       </span>
-                      <span className="font-mono text-sm font-bold text-[#536574]">
-                        {c.unit} (at {c.curing_age_days} days)
+                      <span className="font-mono text-sm font-medium text-[#536574]">
+                        {c.unit} at {c.curing_age_days} days
                       </span>
                     </div>
 
-                    <p className="text-xs text-[#172D44] leading-relaxed">
-                      {c.summary}
-                    </p>
+                    <p className="text-xs text-[#172D44] leading-relaxed">{c.summary}</p>
 
-                    <div className="text-[11px] text-[#536574] bg-[#F7F5EF] rounded-lg px-3 py-2 border border-[#D8DFDF]">
-                      <strong>Specimen &amp; Grade Note:</strong> {c.specimen_convention_note}
+                    <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] px-3 py-2 text-[11px] text-[#536574] space-y-1">
+                      <p>
+                        <strong className="text-[#172D44]">Specimen basis:</strong>{" "}
+                        {c.specimen_convention_note}
+                      </p>
+                      <p>
+                        <strong className="text-[#172D44]">Error context:</strong> Held-out grouped
+                        test RMSE is {c.details.estimated_error_rmse_mpa} MPa (MAE{" "}
+                        {c.details.estimated_error_mae_mpa} MPa). This is an aggregate validation
+                        metric, not a calibrated prediction interval for an individual mix.
+                      </p>
                     </div>
 
                     <button
@@ -1102,121 +1174,126 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                       onClick={() =>
                         setExpandedCard((p) => ({ ...p, strength: !p.strength }))
                       }
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#176B65] hover:underline"
+                      aria-expanded={expandedCard.strength}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B65] hover:underline"
                     >
-                      <span>{expandedCard.strength ? "Hide details" : "Show model uncertainty & ratios"}</span>
+                      <span>
+                        {expandedCard.strength
+                          ? "Hide ratios and model notes"
+                          : "Show w/c, w/b ratios and model notes"}
+                      </span>
                       {expandedCard.strength ? (
-                        <ChevronUp className="h-3.5 w-3.5" />
+                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
+                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
                     </button>
 
                     {expandedCard.strength && (
-                      <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-3 text-xs space-y-1.5 font-mono text-[#172D44]">
-                        <div>
-                          w/c (water / cement): <strong>{c.details.water_cement_ratio}</strong>
-                        </div>
-                        <div>
-                          w/b (water / total binder): <strong>{c.details.water_binder_ratio}</strong>
-                        </div>
-                        <div>
-                          Validation Error: RMSE = ±{c.details.estimated_error_rmse_mpa} MPa · MAE = ±{c.details.estimated_error_mae_mpa} MPa
-                        </div>
-                        <div className="font-sans text-[11px] text-[#536574]">
-                          {c.details.confidence_note}
-                        </div>
+                      <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-3 text-xs space-y-1.5 font-mono text-[#172D44]">
+                        <div>w/c (water / cement): {c.details.water_cement_ratio}</div>
+                        <div>w/b (water / total binder): {c.details.water_binder_ratio}</div>
+                        <div>Model version: {c.details.model_version ?? "v0.2-grouped"}</div>
+                        {c.details.warnings && c.details.warnings.length > 0 && (
+                          <ul className="font-sans text-[11px] text-[#805700] list-disc pl-4 pt-1 space-y-0.5">
+                            {c.details.warnings.map((w: string, i: number) => (
+                              <li key={i}>{w}</li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     )}
                   </div>
                 );
               })()}
 
-              {/* CARD 2: ESTIMATED INGREDIENT COST */}
+              {/* 2. Estimated Ingredient Cost */}
               {(() => {
                 const c = cards.estimated_ingredient_cost ?? cards.cost;
                 if (!c) return null;
                 const st = COLOR_STYLES[c.color] ?? COLOR_STYLES.neutral;
-                const ratingLabel = c.rating_label || st.defaultRatingLabel;
                 return (
-                  <div className={`rounded-2xl border-2 ${st.border} ${st.bg} p-5 shadow-xs space-y-3`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    className={`rounded-lg border ${st.border} bg-[#FFFFFF] p-5 space-y-3`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#536574]">
-                          2 · {c.title}
-                        </span>
-                        <h3 className="text-xs font-semibold text-[#172D44]">
-                          {c.scope_label}
-                        </h3>
+                        <p className="font-mono text-[11px] uppercase tracking-wider text-[#536574]">
+                          2 · Estimated Ingredient Cost
+                        </p>
+                        <h3 className="text-xs text-[#536574] mt-0.5">{c.scope_label}</h3>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-black uppercase tracking-wide ${st.badgeBg} ${st.badgeText}`}
-                        >
-                          {ratingLabel}
-                        </span>
-                        <span
-                          className={`rounded-full px-3 py-1 text-xs font-bold ${st.badgeBg} ${st.badgeText}`}
-                        >
-                          {c.badge}
-                        </span>
-                      </div>
+                      <span
+                        className={`rounded px-2.5 py-0.5 text-xs font-semibold ${st.badgeBg} ${st.badgeText}`}
+                      >
+                        {c.badge}
+                      </span>
                     </div>
 
                     <div className="flex items-baseline gap-2">
                       {c.is_complete ? (
                         <>
-                          <span className={`font-mono text-3xl font-black ${st.valueText}`}>
+                          <span className={`font-mono text-3xl font-bold ${st.valueText}`}>
                             {Number(c.headline_value ?? 0).toFixed(2)}
                           </span>
-                          <span className="font-mono text-sm font-bold text-[#536574]">
+                          <span className="font-mono text-sm font-medium text-[#536574]">
                             {c.unit}
                           </span>
                         </>
                       ) : (
-                        <div>
-                          <span className="font-mono text-lg font-bold text-[#172D44]">
-                            Known subtotal: {Number(c.known_subtotal_per_m3 ?? c.headline_value ?? 0).toFixed(2)} {c.unit}
+                        <div className="flex flex-wrap items-baseline gap-2">
+                          <span className="font-mono text-xl font-bold text-[#172D44]">
+                            Known subtotal: {Number(c.known_subtotal_per_m3 ?? 0).toFixed(2)}{" "}
+                            {c.unit}
                           </span>
-                          <span className="ml-2 rounded bg-[#FFF3CD] px-2 py-0.5 font-mono text-xs text-[#805700]">
-                            {Number((c.coverage?.priced_mass_coverage_ratio ?? 1) * 100).toFixed(1)}% mass priced
+                          <span className="rounded bg-[#FFF3CD] px-2 py-0.5 font-mono text-xs text-[#805700]">
+                            {Number((c.coverage?.priced_mass_coverage_ratio ?? 1) * 100).toFixed(1)}%
+                            mass priced
                           </span>
                         </div>
                       )}
                     </div>
 
-                    <p className="text-xs text-[#172D44] leading-relaxed">
-                      {c.summary}
-                    </p>
+                    <p className="text-xs text-[#172D44] leading-relaxed">{c.summary}</p>
 
                     <button
                       type="button"
                       onClick={() => setExpandedCard((p) => ({ ...p, cost: !p.cost }))}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#176B65] hover:underline"
+                      aria-expanded={expandedCard.cost}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B65] hover:underline"
                     >
-                      <span>{expandedCard.cost ? "Hide ingredient breakdown" : "Show per-ingredient cost breakdown"}</span>
+                      <span>
+                        {expandedCard.cost
+                          ? "Hide cost factor breakdown"
+                          : "Show per-ingredient cost breakdown"}
+                      </span>
                       {expandedCard.cost ? (
-                        <ChevronUp className="h-3.5 w-3.5" />
+                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
+                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
                     </button>
 
                     {expandedCard.cost && c.details?.line_items && (
-                      <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-3 text-xs space-y-1">
+                      <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-3 text-xs space-y-1">
                         {c.details.line_items.map((li: any) => (
                           <div
                             key={li.material}
-                            className="flex items-center justify-between py-1 border-b last:border-b-0 border-[#D8DFDF]"
+                            className="flex items-center justify-between gap-2 py-1 border-b last:border-b-0 border-[#D8DFDF]"
                           >
-                            <span>
-                              {li.label} ({li.quantity_kg_per_m3} kg/m³)
+                            <span className="text-[#172D44]">
+                              {li.label}{" "}
+                              <span className="font-mono text-[11px] text-[#536574]">
+                                ({li.quantity_kg_per_m3} kg/m³
+                                {li.unit_price_per_kg != null
+                                  ? ` × ${li.unit_price_per_kg} ${c.currency}/kg`
+                                  : ""}
+                                )
+                              </span>
                             </span>
-                            <span className="font-mono font-semibold">
+                            <span className="font-mono font-semibold text-[#172D44] shrink-0">
                               {li.status === "missing_price" ? (
-                                <span className="text-[#805700]">
-                                  Missing unit price (not $0)
-                                </span>
+                                <span className="text-[#805700]">Missing unit price</span>
                               ) : (
                                 `${Number(li.cost_per_m3 ?? 0).toFixed(2)} ${c.currency}`
                               )}
@@ -1229,90 +1306,87 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                 );
               })()}
 
-              {/* CARD 3: ESTIMATED EMBODIED EMISSIONS */}
+              {/* 3. Estimated Embodied Carbon */}
               {(() => {
                 const c = cards.estimated_embodied_emissions ?? cards.emissions;
                 if (!c) return null;
                 const st = COLOR_STYLES[c.color] ?? COLOR_STYLES.neutral;
-                const ratingLabel = c.rating_label || st.defaultRatingLabel;
                 return (
-                  <div className={`rounded-2xl border-2 ${st.border} ${st.bg} p-5 shadow-xs space-y-3`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    className={`rounded-lg border ${st.border} bg-[#FFFFFF] p-5 space-y-3`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#536574]">
-                          3 · {c.title}
-                        </span>
-                        <h3 className="text-xs font-semibold text-[#172D44]">
-                          {c.scope_label}
-                        </h3>
+                        <p className="font-mono text-[11px] uppercase tracking-wider text-[#536574]">
+                          3 · Estimated Embodied Carbon
+                        </p>
+                        <h3 className="text-xs text-[#536574] mt-0.5">{c.scope_label}</h3>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-black uppercase tracking-wide ${st.badgeBg} ${st.badgeText}`}
-                        >
-                          {ratingLabel}
-                        </span>
-                        <span
-                          className={`rounded-full px-3 py-1 text-xs font-bold ${st.badgeBg} ${st.badgeText}`}
-                        >
-                          {c.badge}
-                        </span>
-                      </div>
+                      <span
+                        className={`rounded px-2.5 py-0.5 text-xs font-semibold ${st.badgeBg} ${st.badgeText}`}
+                      >
+                        {c.badge}
+                      </span>
                     </div>
 
                     <div className="flex items-baseline gap-2">
                       {c.is_complete ? (
                         <>
-                          <span className={`font-mono text-3xl font-black ${st.valueText}`}>
+                          <span className={`font-mono text-3xl font-bold ${st.valueText}`}>
                             {Number(c.headline_value ?? 0).toFixed(2)}
                           </span>
-                          <span className="font-mono text-sm font-bold text-[#536574]">
+                          <span className="font-mono text-sm font-medium text-[#536574]">
                             {c.unit}
                           </span>
                         </>
                       ) : (
-                        <div>
-                          <span className="font-mono text-lg font-bold text-[#172D44]">
-                            Known subtotal: {Number(c.known_subtotal_co2_kg_per_m3 ?? c.headline_value ?? 0).toFixed(2)} {c.unit}
-                          </span>
-                        </div>
+                        <span className="font-mono text-xl font-bold text-[#172D44]">
+                          Known subtotal: {Number(c.known_subtotal_co2_kg_per_m3 ?? 0).toFixed(2)}{" "}
+                          {c.unit}
+                        </span>
                       )}
                     </div>
 
-                    <p className="text-xs text-[#172D44] leading-relaxed">
-                      {c.summary}
-                    </p>
+                    <p className="text-xs text-[#172D44] leading-relaxed">{c.summary}</p>
 
                     <button
                       type="button"
                       onClick={() =>
                         setExpandedCard((p) => ({ ...p, emissions: !p.emissions }))
                       }
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[#176B65] hover:underline"
+                      aria-expanded={expandedCard.emissions}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#176B65] hover:underline"
                     >
                       <span>
                         {expandedCard.emissions
-                          ? "Hide emissions breakdown"
+                          ? "Hide carbon factor breakdown"
                           : "Show per-ingredient CO₂e breakdown"}
                       </span>
                       {expandedCard.emissions ? (
-                        <ChevronUp className="h-3.5 w-3.5" />
+                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
+                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
                     </button>
 
                     {expandedCard.emissions && c.details?.line_items && (
-                      <div className="rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] p-3 text-xs space-y-1">
+                      <div className="rounded border border-[#D8DFDF] bg-[#F7F5EF] p-3 text-xs space-y-1">
                         {c.details.line_items.map((li: any) => (
                           <div
                             key={li.material}
-                            className="flex items-center justify-between py-1 border-b last:border-b-0 border-[#D8DFDF]"
+                            className="flex items-center justify-between gap-2 py-1 border-b last:border-b-0 border-[#D8DFDF]"
                           >
-                            <span>
-                              {li.label} ({li.quantity_kg_per_m3} kg/m³)
+                            <span className="text-[#172D44]">
+                              {li.label}{" "}
+                              <span className="font-mono text-[11px] text-[#536574]">
+                                ({li.quantity_kg_per_m3} kg/m³
+                                {li.factor_kg_co2e_per_kg != null
+                                  ? ` × ${li.factor_kg_co2e_per_kg} kg/kg`
+                                  : ""}
+                                )
+                              </span>
                             </span>
-                            <span className="font-mono font-semibold">
+                            <span className="font-mono font-semibold text-[#172D44] shrink-0">
                               {li.status === "missing_factor" ? (
                                 <span className="text-[#805700]">Missing factor</span>
                               ) : (
@@ -1327,38 +1401,41 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                 );
               })()}
 
-              {/* Calculation Provenance Drawer */}
+              {/* Provenance Drawer */}
               {provenance && (
-                <div className="rounded-xl border border-[#D8DFDF] bg-[#FFFFFF] p-4 text-xs">
+                <div className="rounded-lg border border-[#D8DFDF] bg-[#FFFFFF] p-4 text-xs">
                   <button
                     type="button"
                     onClick={() =>
                       setExpandedCard((p) => ({ ...p, provenance: !p.provenance }))
                     }
-                    className="flex w-full items-center justify-between font-bold text-[#172D44]"
+                    aria-expanded={expandedCard.provenance}
+                    className="flex w-full items-center justify-between font-semibold text-[#172D44]"
                   >
                     <span className="flex items-center gap-1.5">
-                      <Info className="h-4 w-4 text-[#176B65]" />
-                      <span>Calculation Provenance &amp; Audit Metadata</span>
+                      <Info className="h-4 w-4 text-[#176B65]" aria-hidden="true" />
+                      <span>Calculation provenance &amp; factor sets</span>
                     </span>
                     {expandedCard.provenance ? (
-                      <ChevronUp className="h-4 w-4" />
+                      <ChevronUp className="h-4 w-4 text-[#536574]" aria-hidden="true" />
                     ) : (
-                      <ChevronDown className="h-4 w-4" />
+                      <ChevronDown className="h-4 w-4 text-[#536574]" aria-hidden="true" />
                     )}
                   </button>
                   {expandedCard.provenance && (
                     <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 border-t border-[#D8DFDF] pt-3 font-mono text-[11px] text-[#536574]">
-                      <div>Schema Version: {provenance.schema_version}</div>
-                      <div>Model ID: {provenance.model_id} ({provenance.model_version})</div>
-                      <div>Curing Age: {provenance.curing_age_days} days</div>
-                      <div>w/c Ratio: {provenance.water_cement_ratio}</div>
-                      <div>w/b Ratio: {provenance.water_binder_ratio}</div>
-                      <div>Price Source: {provenance.price_source_id}</div>
-                      <div>Emission Factor Set: {provenance.emission_factor_set_id}</div>
+                      <div>Schema: {provenance.schema_version}</div>
+                      <div>
+                        Model: {provenance.model_id} ({provenance.model_version})
+                      </div>
+                      <div>Curing age: {provenance.curing_age_days} days</div>
+                      <div>w/c ratio: {provenance.water_cement_ratio}</div>
+                      <div>w/b ratio: {provenance.water_binder_ratio}</div>
+                      <div>Price factor set: {provenance.price_source_id}</div>
+                      <div>Emission factors: {provenance.emission_factor_set_id}</div>
                       <div>Boundary: {provenance.system_boundary}</div>
-                      <div>Comparison Mode: {provenance.comparison_mode}</div>
-                      <div>Tolerance Band: ±{provenance.tolerance_pct}%</div>
+                      <div>Comparison basis: {provenance.reference_label}</div>
+                      <div>Tolerance band: ±{provenance.tolerance_pct}%</div>
                     </div>
                   )}
                 </div>
@@ -1366,24 +1443,22 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
             </div>
           )}
 
-          {/* Transfer Recipe to Materials Market Card */}
-          <div className="rounded-2xl border border-[#176B65]/30 bg-[#FFFFFF] p-5 shadow-xs space-y-3">
-            <div className="flex items-center gap-2">
-              <Store className="h-5 w-5 text-[#176B65]" />
-              <h3 className="text-sm font-black text-[#172D44]">
-                Use This Mix in Materials Market
-              </h3>
-            </div>
-            <p className="text-xs text-[#536574]">
-              Convert this 1 m³ recipe into an exact project ingredient basket (multiplying each constituent by your project volume in m³, with whole-bag rounding and surplus calculation) or compare ready-mixed concrete suppliers across 100 indexed markets.
+          {/* Transfer Recipe to Materials Market & Report */}
+          <div className="rounded-lg border border-[#D8DFDF] bg-[#FFFFFF] p-5 space-y-3">
+            <h3 className="text-sm font-semibold text-[#172D44]">
+              Procurement &amp; Report Transfer
+            </h3>
+            <p className="text-xs text-[#536574] leading-relaxed">
+              Scale this 1 m³ recipe by your batch volume to calculate whole-bag ingredient orders
+              in Materials Market, or open the printable engineering Report for this session.
             </p>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
-              <div className="flex-1">
+              <div className="sm:w-36">
                 <label
                   htmlFor="project-volume-m3-input"
-                  className="block text-xs font-bold text-[#172D44] mb-1"
+                  className="block text-xs font-semibold text-[#172D44] mb-1"
                 >
-                  Project Volume Required (m³)
+                  Batch volume (m³)
                 </label>
                 <input
                   id="project-volume-m3-input"
@@ -1391,24 +1466,24 @@ export function MixLabWorkspace({ initialMode = "predict" }: MixLabWorkspaceProp
                   inputMode="decimal"
                   value={projectVolumeM3}
                   onChange={(e) => setProjectVolumeM3(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[#D8DFDF] bg-[#F7F5EF] px-3 font-mono text-sm font-bold text-[#172D44]"
+                  className="h-9 w-full rounded border border-[#D8DFDF] bg-[#F7F5EF] px-2.5 font-mono text-sm font-semibold text-[#172D44]"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleUseMixInMarket}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B65] hover:bg-[#10564F] text-white px-5 h-10 text-xs font-bold shadow-xs transition-all"
+                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#176B65] hover:bg-[#10564F] text-white px-4 h-9 text-xs font-semibold transition-colors"
               >
-                <span>Use this mix in Materials Market</span>
-                <ArrowRight className="h-4 w-4" />
+                <span>Open in Materials Market</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() => router.push("/report")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D8DFDF] bg-[#F7F5EF] px-3.5 h-10 text-xs font-semibold text-[#172D44] hover:bg-[#EFECE4]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#D8DFDF] bg-[#F7F5EF] hover:bg-[#EFECE4] px-3.5 h-9 text-xs font-semibold text-[#172D44] transition-colors"
               >
-                <FileText className="h-3.5 w-3.5" />
-                <span>Report</span>
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>View Report</span>
               </button>
             </div>
           </div>

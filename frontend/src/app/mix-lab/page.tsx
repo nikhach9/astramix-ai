@@ -1,8 +1,6 @@
-"use client";
-
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, FlaskConical, ShieldCheck, Sliders, Store } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 const TRAINING_BOUNDS_SUMMARY = [
   { name: "Cement", range: "102.0 – 540.0 kg/m³" },
@@ -17,152 +15,129 @@ const TRAINING_BOUNDS_SUMMARY = [
 
 export default function MixLabHubPage() {
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-10 space-y-10">
-      {/* Header */}
-      <div className="rounded-2xl border border-[#D8DFDF] bg-[#FFFFFF] p-6 sm:p-8 shadow-xs space-y-4">
-        <div className="inline-flex items-center gap-2 rounded-full bg-[#E6F4EC] border border-[#176B65]/25 px-3.5 py-1 text-xs font-bold text-[#176B65]">
-          <FlaskConical className="h-3.5 w-3.5" />
-          <span>Section 1 · AstraMix Mix Lab</span>
-        </div>
-        <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#172D44]">
-          Choose Your Concrete Mix Lab Workflow
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      <div className="border-b border-[#D8DFDF] pb-6 space-y-2">
+        <p className="font-mono text-xs uppercase tracking-wider text-[#176B65]">
+          Mix Lab
+        </p>
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#172D44]">
+          Concrete Strength Prediction &amp; Mix Optimization
         </h1>
-        <p className="text-sm sm:text-base text-[#536574] max-w-3xl leading-relaxed">
-          Prediction and optimization are separated into two focused engineering workflows. Evaluate a known mix composition for compressive strength, cost, and embodied carbon, or search for a feasible mix that satisfies your strength and water-ratio constraints.
+        <p className="text-sm text-[#536574] max-w-3xl leading-relaxed">
+          Evaluate a known 1 m³ concrete composition or search for feasible constituent proportions
+          under explicit strength, water-to-cement (w/c), and water-to-binder (w/b) constraints.
         </p>
       </div>
 
-      {/* Two Independent Workflow Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-        {/* Card 1: Predict Strength */}
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-[#176B65]/30 bg-[#FFFFFF] p-6 sm:p-7 shadow-xs hover:border-[#176B65] transition-all">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[#E6F4EC] text-[#176B65]">
-                <FlaskConical className="h-5 w-5" />
-              </div>
-              <span className="rounded-full bg-[#E6F4EC] px-3 py-1 font-mono text-xs font-bold text-[#146C43]">
-                Workflow 1 · Known Composition
-              </span>
-            </div>
-            <div>
-              <h2 className="text-xl font-black text-[#172D44]">
-                Predict Strength &amp; Evaluate Mix
-              </h2>
-              <p className="mt-1.5 text-sm text-[#536574] leading-relaxed">
-                Enter one known 1 m³ concrete composition and curing age. Get predicted laboratory cylinder compressive strength (MPa), ingredient cost estimate, and cradle-to-gate embodied emissions with clear comparison badges.
-              </p>
-            </div>
-            <ul className="space-y-2 pt-2 text-xs text-[#172D44]">
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[#146C43] shrink-0" />
-                <span>Trained XGBoost model with grouped unseen-recipe validation RMSE (±5.75 MPa) &amp; MAE (±4.04 MPa)</span>
+        <div className="flex flex-col justify-between rounded-lg border border-[#D8DFDF] bg-[#FFFFFF] p-6 space-y-6">
+          <div className="space-y-3">
+            <p className="font-mono text-xs uppercase tracking-wider text-[#176B65]">
+              Workflow 1 · Known Recipe
+            </p>
+            <h2 className="text-xl font-bold text-[#172D44]">
+              Strength Prediction
+            </h2>
+            <p className="text-sm text-[#536574] leading-relaxed">
+              Enter constituent quantities per m³ and curing age to estimate laboratory cylinder
+              compressive strength (MPa), ingredient cost, and cradle-to-gate embodied carbon.
+            </p>
+            <ul className="space-y-2 pt-2 border-t border-[#EFECE4] text-xs text-[#172D44]">
+              <li>
+                Active XGBoost model (v0.2-grouped) with held-out unseen-recipe validation RMSE
+                5.75 MPa and MAE 4.04 MPa.
               </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[#146C43] shrink-0" />
-                <span>Explicit text &amp; color badges: <strong>Good</strong>, <strong>Normal</strong>, <strong>Poor</strong>, or <strong>Not enough comparable data</strong></span>
+              <li>
+                Separate w/c and w/b tracking with expandable per-ingredient cost and CO₂e
+                breakdowns.
               </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[#146C43] shrink-0" />
-                <span>Direct 1-click basket conversion to the Materials Market (100 Countries)</span>
+              <li>
+                Direct recipe transfer to Materials Market and printable session Reports.
               </li>
             </ul>
           </div>
 
-          <div className="pt-6 mt-6 border-t border-[#D8DFDF] flex flex-wrap items-center justify-between gap-3">
+          <div className="pt-4 border-t border-[#D8DFDF]">
             <Link
               href="/mix-lab/predict"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#176B65] hover:bg-[#10564F] text-white px-5 py-2.5 text-xs font-bold shadow-xs transition-all"
+              className="inline-flex items-center gap-2 rounded-md bg-[#176B65] hover:bg-[#10564F] text-white px-4 py-2.5 text-xs font-semibold transition-colors"
             >
               <span>Open Strength Prediction</span>
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
-            <span className="font-mono text-[11px] text-[#536574]">Route: /mix-lab/predict</span>
           </div>
         </div>
 
-        {/* Card 2: Optimize Mix */}
-        <div className="flex flex-col justify-between rounded-2xl border-2 border-[#A65429]/30 bg-[#FFFFFF] p-6 sm:p-7 shadow-xs hover:border-[#A65429] transition-all">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[#F5E7DB] text-[#A65429]">
-                <Sliders className="h-5 w-5" />
-              </div>
-              <span className="rounded-full bg-[#F5E7DB] px-3 py-1 font-mono text-xs font-bold text-[#A65429]">
-                Workflow 2 · Target &amp; Constraints
-              </span>
-            </div>
-            <div>
-              <h2 className="text-xl font-black text-[#172D44]">
-                Optimize Mix Proportions for Target
-              </h2>
-              <p className="mt-1.5 text-sm text-[#536574] leading-relaxed">
-                Specify your target strength (MPa), curing age, maximum water/cement ratio (<code>w/c</code>), maximum water/binder ratio (<code>w/b</code>), and cost vs. carbon weights. Find a verified feasible candidate mix.
-              </p>
-            </div>
-            <ul className="space-y-2 pt-2 text-xs text-[#172D44]">
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[#A65429] shrink-0" />
-                <span>Separately enforces <code>w/c = water/cement</code> and <code>w/b = water/(cement+slag+ash)</code></span>
+        <div className="flex flex-col justify-between rounded-lg border border-[#D8DFDF] bg-[#FFFFFF] p-6 space-y-6">
+          <div className="space-y-3">
+            <p className="font-mono text-xs uppercase tracking-wider text-[#A65429]">
+              Workflow 2 · Target &amp; Constraints
+            </p>
+            <h2 className="text-xl font-bold text-[#172D44]">
+              Constrained Mix Optimization
+            </h2>
+            <p className="text-sm text-[#536574] leading-relaxed">
+              Specify target compressive strength, curing age, maximum w/c and w/b ratios, and
+              normalized cost/carbon weights to search for a feasible candidate mix inside the
+              validated model domain.
+            </p>
+            <ul className="space-y-2 pt-2 border-t border-[#EFECE4] text-xs text-[#172D44]">
+              <li>
+                Deterministic seeded bounded search minimizing normalized CO₂ and ingredient cost
+                within UCI dataset bounds.
               </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[#A65429] shrink-0" />
-                <span>Never labels an infeasible solve as an optimum; reports exact constraint diagnostics</span>
+              <li>
+                Distinguishes feasible search candidates from global optima and reports explicit
+                diagnostics when no feasible mix is found.
               </li>
-              <li className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-[#A65429] shrink-0" />
-                <span>Includes <strong>&ldquo;Use this mix in prediction&rdquo;</strong> to transfer candidates to Predict</span>
+              <li>
+                Transfers returned candidates directly into Strength Prediction, Materials Market,
+                and Reports.
               </li>
             </ul>
           </div>
 
-          <div className="pt-6 mt-6 border-t border-[#D8DFDF] flex flex-wrap items-center justify-between gap-3">
+          <div className="pt-4 border-t border-[#D8DFDF]">
             <Link
               href="/mix-lab/optimize"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#A65429] hover:bg-[#8C431E] text-white px-5 py-2.5 text-xs font-bold shadow-xs transition-all"
+              className="inline-flex items-center gap-2 rounded-md bg-[#A65429] hover:bg-[#8B431E] text-white px-4 py-2.5 text-xs font-semibold transition-colors"
             >
-              <span>Open Mix Optimizer</span>
-              <ArrowRight className="h-4 w-4" />
+              <span>Open Mix Optimization</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
-            <span className="font-mono text-[11px] text-[#536574]">Route: /mix-lab/optimize</span>
           </div>
         </div>
       </div>
 
-      {/* Allowed UCI Training Envelope Reference */}
-      <div className="rounded-2xl border border-[#D8DFDF] bg-[#FFFFFF] p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-[#176B65]" />
-            <h3 className="text-base font-black text-[#172D44]">
-              Allowed Model Training Envelope (1,030 UCI Concrete Mixtures)
-            </h3>
-          </div>
+      <div className="rounded-lg border border-[#D8DFDF] bg-[#FFFFFF] p-6 space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[#172D44]">
+            Supported Model Input Bounds (1,030-Mix UCI Envelope)
+          </h2>
           <Link
-            href="/materials-market"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#176B65] hover:underline"
+            href="/research#dataset-methodology"
+            className="text-xs font-medium text-[#176B65] hover:underline"
           >
-            <Store className="h-3.5 w-3.5" />
-            <span>Go to Materials Market</span>
-            <ArrowRight className="h-3.5 w-3.5" />
+            Full schema &amp; methodology
           </Link>
         </div>
-        <p className="text-xs text-[#536574]">
-          Both Predict and Optimize enforce the empirical bounds of the 1,030-row UCI Concrete Compressive Strength dataset so the model never extrapolates silently outside its training domain.
-        </p>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {TRAINING_BOUNDS_SUMMARY.map((item) => (
             <div
               key={item.name}
-              className="rounded-xl border border-[#D8DFDF] bg-[#F7F5EF] p-3"
+              className="rounded-md border border-[#D8DFDF] bg-[#F7F5EF] p-3"
             >
-              <div className="text-xs font-bold text-[#172D44]">{item.name}</div>
-              <div className="mt-1 font-mono text-xs font-semibold text-[#176B65]">
+              <div className="text-xs font-medium text-[#172D44]">{item.name}</div>
+              <div className="mt-1 font-mono text-xs text-[#176B65]">
                 {item.range}
               </div>
             </div>
           ))}
         </div>
+        <p className="text-xs text-[#536574]">
+          These bounds define the univariate training range of the prediction model, not structural
+          code compliance limits. All candidate mixes require laboratory trial batching and testing.
+        </p>
       </div>
     </div>
   );

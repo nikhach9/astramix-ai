@@ -1,7 +1,8 @@
+import hashlib
 import os
 import shutil
+import tempfile
 import zipfile
-import subprocess
 import sys
 
 if hasattr(sys.stdout, 'reconfigure'):
@@ -9,7 +10,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_OUT = os.path.join(BASE_DIR, "frontend", "out")
-PUBLIC_HTML_STAGING = os.path.join(BASE_DIR, "cpanel_deployment", "public_html")
+CPANEL_DIR = os.path.join(BASE_DIR, "cpanel_deployment")
 BACKEND_SRC = os.path.join(BASE_DIR, "astramix_php")
 
 FRONTEND_ZIP = os.path.join(BASE_DIR, "ASTRAMIX_FRONTEND_FINAL.zip")
@@ -161,27 +162,24 @@ ROOT_HTACCESS = """# Disable CloudLinux / cPanel Passenger to prevent Python app
 </FilesMatch>
 """
 
-def sync_frontend():
-    print("--- 1. Syncing frontend/out to cpanel_deployment/public_html ---")
+def sync_frontend(staging_dir):
+    print("--- 1. Staging frontend/out into clean temporary public_html directory ---")
     if not os.path.exists(FRONTEND_OUT):
         raise RuntimeError(f"Frontend out directory does not exist: {FRONTEND_OUT}")
 
-    # Clear staging directory
-    if os.path.exists(PUBLIC_HTML_STAGING):
-        shutil.rmtree(PUBLIC_HTML_STAGING)
-    os.makedirs(PUBLIC_HTML_STAGING, exist_ok=True)
+    os.makedirs(staging_dir, exist_ok=True)
 
     # Copy everything from frontend/out
     for item in os.listdir(FRONTEND_OUT):
         s = os.path.join(FRONTEND_OUT, item)
-        d = os.path.join(PUBLIC_HTML_STAGING, item)
+        d = os.path.join(staging_dir, item)
         if os.path.isdir(s):
             shutil.copytree(s, d)
         else:
             shutil.copy2(s, d)
 
     # Write api/index.php and api/.htaccess
-    api_dir = os.path.join(PUBLIC_HTML_STAGING, "api")
+    api_dir = os.path.join(staging_dir, "api")
     os.makedirs(api_dir, exist_ok=True)
     with open(os.path.join(api_dir, "index.php"), "w", encoding="utf-8", newline="\n") as f:
         f.write(API_INDEX_PHP.strip() + "\n")
@@ -189,15 +187,23 @@ def sync_frontend():
         f.write(API_HTACCESS.strip() + "\n")
 
     # Write root .htaccess
-    with open(os.path.join(PUBLIC_HTML_STAGING, ".htaccess"), "w", encoding="utf-8", newline="\n") as f:
+    with open(os.path.join(staging_dir, ".htaccess"), "w", encoding="utf-8", newline="\n") as f:
         f.write(ROOT_HTACCESS.strip() + "\n")
 
     # Copy preflight.php from astramix_php
     src_preflight = os.path.join(BACKEND_SRC, "preflight.php")
     if os.path.exists(src_preflight):
-        shutil.copy2(src_preflight, os.path.join(PUBLIC_HTML_STAGING, "preflight.php"))
+        shutil.copy2(src_preflight, os.path.join(staging_dir, "preflight.php"))
 
-    print("Frontend sync completed.")
+    print("Frontend staging completed.")
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def create_posix_zip(source_dir, output_zip_path, exclude_exts=None, exclude_dirs=None):
@@ -278,47 +284,47 @@ def verify_zip(zip_path, expected_samples, forbidden_samples=None):
 
 def test_clean_extraction():
     print("\n--- Testing clean extraction into temporary folders ---")
-    test_dir = os.path.join(BASE_DIR, "cpanel_deployment", "_test_extraction")
-    if os.path.exists(test_dir):
-        shutil.rmtree(test_dir)
+    with tempfile.TemporaryDirectory(prefix="astramix_extract_") as test_dir:
+        fe_extract = os.path.join(test_dir, "public_html")
+        be_extract = os.path.join(test_dir, "astramix_php")
+        os.makedirs(fe_extract, exist_ok=True)
+        os.makedirs(be_extract, exist_ok=True)
 
-    fe_extract = os.path.join(test_dir, "public_html")
-    be_extract = os.path.join(test_dir, "astramix_php")
-    os.makedirs(fe_extract, exist_ok=True)
-    os.makedirs(be_extract, exist_ok=True)
+        with zipfile.ZipFile(FRONTEND_ZIP, 'r') as zf:
+            zf.extractall(fe_extract)
 
-    with zipfile.ZipFile(FRONTEND_ZIP, 'r') as zf:
-        zf.extractall(fe_extract)
+        with zipfile.ZipFile(BACKEND_ZIP, 'r') as zf:
+            zf.extractall(be_extract)
 
-    with zipfile.ZipFile(BACKEND_ZIP, 'r') as zf:
-        zf.extractall(be_extract)
+        # Verify extracted structure
+        assert os.path.exists(os.path.join(fe_extract, "index.html")), "index.html missing from extracted frontend"
+        assert os.path.exists(os.path.join(fe_extract, "mix-lab.html")), "mix-lab.html missing from extracted frontend"
+        assert os.path.exists(os.path.join(fe_extract, "research.html")), "research.html missing from extracted frontend"
+        assert os.path.exists(os.path.join(fe_extract, "api", "index.php")), "api/index.php missing from extracted frontend"
+        assert os.path.exists(os.path.join(fe_extract, ".htaccess")), ".htaccess missing from extracted frontend"
+        assert os.path.exists(os.path.join(be_extract, "src", "autoload.php")), "src/autoload.php missing from extracted backend"
+        assert os.path.exists(os.path.join(be_extract, "data", "market", "astramix_market.db")), "market database missing from extracted backend"
+        assert os.path.exists(os.path.join(be_extract, "data", "models", "xgboost_model.json")), "xgboost model missing from extracted backend"
+        assert os.path.exists(os.path.join(be_extract, "data", "models", "model_metadata.json")), "model metadata missing from extracted backend"
 
-    # Verify extracted structure
-    assert os.path.exists(os.path.join(fe_extract, "index.html")), "index.html missing from extracted frontend"
-    assert os.path.exists(os.path.join(fe_extract, "mix-lab.html")), "mix-lab.html missing from extracted frontend"
-    assert os.path.exists(os.path.join(fe_extract, "api", "index.php")), "api/index.php missing from extracted frontend"
-    assert os.path.exists(os.path.join(fe_extract, ".htaccess")), ".htaccess missing from extracted frontend"
-    assert os.path.exists(os.path.join(be_extract, "src", "autoload.php")), "src/autoload.php missing from extracted backend"
-    assert os.path.exists(os.path.join(be_extract, "data", "market", "astramix_market.db")), "market database missing from extracted backend"
-    assert os.path.exists(os.path.join(be_extract, "data", "models", "xgboost_model.json")), "xgboost model missing from extracted backend"
-
-    print("Clean extraction test PASSED.")
-
-    # Clean up test extraction
-    shutil.rmtree(test_dir)
+        print("Clean extraction test PASSED.")
     print("Test extraction directory cleaned up.")
 
 
 if __name__ == "__main__":
-    sync_frontend()
+    os.makedirs(CPANEL_DIR, exist_ok=True)
 
-    print("\n--- 2. Packaging ASTRAMIX_FRONTEND_FINAL.zip ---")
-    create_posix_zip(
-        source_dir=PUBLIC_HTML_STAGING,
-        output_zip_path=FRONTEND_ZIP,
-        exclude_exts={'.py', '.sqlite', '.db', '.log', '.venv'},
-        exclude_dirs={'__pycache__', '.venv', '.git'}
-    )
+    with tempfile.TemporaryDirectory(prefix="astramix_stage_") as tmp_stage:
+        public_html_stage = os.path.join(tmp_stage, "public_html")
+        sync_frontend(public_html_stage)
+
+        print("\n--- 2. Packaging ASTRAMIX_FRONTEND_FINAL.zip ---")
+        create_posix_zip(
+            source_dir=public_html_stage,
+            output_zip_path=FRONTEND_ZIP,
+            exclude_exts={'.py', '.sqlite', '.db', '.log', '.venv'},
+            exclude_dirs={'__pycache__', '.venv', '.git'}
+        )
 
     print("\n--- 3. Packaging ASTRAMIX_PHP_BACKEND_FINAL.zip ---")
     create_posix_zip(
@@ -328,9 +334,21 @@ if __name__ == "__main__":
         exclude_dirs={'__pycache__', '.venv', '.git', '.idea', '.vscode', 'tests', 'tools'}
     )
 
-    # Also save copies into cpanel_deployment/
-    shutil.copy2(FRONTEND_ZIP, os.path.join(BASE_DIR, "cpanel_deployment", "ASTRAMIX_FRONTEND_FINAL.zip"))
-    shutil.copy2(BACKEND_ZIP, os.path.join(BASE_DIR, "cpanel_deployment", "ASTRAMIX_PHP_BACKEND_FINAL.zip"))
+    # Also save copies and SHA-256 checksums into cpanel_deployment/
+    fe_copy = os.path.join(CPANEL_DIR, "ASTRAMIX_FRONTEND_FINAL.zip")
+    be_copy = os.path.join(CPANEL_DIR, "ASTRAMIX_PHP_BACKEND_FINAL.zip")
+    shutil.copy2(FRONTEND_ZIP, fe_copy)
+    shutil.copy2(BACKEND_ZIP, be_copy)
+
+    fe_sha = sha256_file(FRONTEND_ZIP)
+    be_sha = sha256_file(BACKEND_ZIP)
+    sums_path = os.path.join(CPANEL_DIR, "SHA256SUMS.txt")
+    with open(sums_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"{fe_sha}  ASTRAMIX_FRONTEND_FINAL.zip\n")
+        f.write(f"{be_sha}  ASTRAMIX_PHP_BACKEND_FINAL.zip\n")
+    print(f"\nSHA-256 Checksums written to {sums_path}:")
+    print(f"  {fe_sha}  ASTRAMIX_FRONTEND_FINAL.zip")
+    print(f"  {be_sha}  ASTRAMIX_PHP_BACKEND_FINAL.zip")
 
     print("\n--- 4. Verifying Archives ---")
     verify_zip(
@@ -348,6 +366,8 @@ if __name__ == "__main__":
             "projects/astramix.html",
             "about.html",
             "compare.html",
+            "beton-kayak.html",
+            "404.html",
             "api/index.php",
             "api/.htaccess",
             ".htaccess",
